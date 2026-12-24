@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#102736" />
+    <title>裂缝 FRACTURE · 第一章 抵达</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="view" aria-label="极地研究站，横向动作冒险"></canvas>
+      <div id="film"></div>
+      <div id="scanlines" hidden></div>
+      <div id="edge"></div>
+      <div id="front">
+        <header>
+          <svg viewBox="0 0 52 40" width="44" fill="currentColor">
+            <path d="M0 36 21 1h10L11 36zm16 0 9-16 5 8-4 8zm14-20 5-9 17 29H32l5-8h1z" />
+          </svg>
+          <div>深渊-9 研究站<small>ABYSS–09 &nbsp; / &nbsp; 78° N</small></div>
+        </header>
+        <section id="home">
+          <div class="chapter"><strong>裂缝</strong><i></i>第一章 &nbsp; 抵达</div>
+          <h1 aria-label="FRACTURE">
+            <svg viewBox="0 0 578 116" fill="currentColor" aria-hidden="true">
+              <defs>
+                <g id="letter">
+                  <path d="M0 4H56V22H20V49H48V67H20V112H0Z" />
+                  <path
+                    id="r"
+                    fill-rule="evenodd"
+                    d="M64 4H108L122 18V58L112 68L126 112H104L91 71H84V112H64ZM84 22V54H99L102 51V25L99 22Z"
+                  />
+                  <path
+                    fill-rule="evenodd"
+                    d="M132 112 151 4H179L198 112H177L174 91H155L152 112ZM158 73H172L165 26Z"
+                  />
+                  <path
+                    d="M219 4H253L267 18V43H247V26L243 22H229L225 26V90L229 94H243L247 90V73H267V98L253 112H219L205 98V18Z"
+                  />
+                  <path d="M274 4H338V23H316V112H296V23H274Z" />
+                  <path d="M347 4H367V90L371 94H385L389 90V4H409V98L395 112H361L347 98Z" />
+                  <use href="#r" x="357" />
+                  <path d="M493 4H550V22H513V48H543V66H513V94H550V112H493Z" />
+                </g>
+                <clipPath id="top">
+                  <path d="M0 0H568V26L410 40 315 54 327 38 245 64 259 44 164 71 170 60 0 94Z" />
+                </clipPath>
+                <clipPath id="bot">
+                  <path d="M0 116V96L169 63 162 75 253 52 238 73 320 44 309 59 409 43 564 27V116Z" />
+                </clipPath>
+              </defs>
+              <use href="#letter" clip-path="url(#top)" x="4" />
+              <use href="#letter" clip-path="url(#bot)" />
+            </svg>
+          </h1>
+          <p>研究站失联的第 37 天，你抵达了这里。</p>
+          <div class="actions">
+            <button id="start" class="primary">
+              <svg width="16" height="18" viewBox="0 0 16 18">
+                <path fill="currentColor" d="M2 1 15 9 2 17Z" /></svg
+              ><span>开始游戏</span>
+            </button>
+            <button id="help">
+              <svg viewBox="0 0 26 20" width="24">
+                <rect x="1" y="2" width="24" height="16" rx="2" />
+                <path d="M5 7h2m2 0h2m2 0h2m2 0h3M5 10h2m2 0h2m2 0h2m2 0h3m-13 4h11" /></svg
+              >操作说明
+            </button>
+          </div>
+          <button id="fresh" hidden>从头开始</button>
+        </section>
+        <footer><i></i> CHAPTER &nbsp; 01 <span></span> ARRIVAL</footer>
+      </div>
+      <div id="tools">
+        <button id="pause" class="icon" aria-label="暂停" title="暂停 (Esc)" hidden>
+          <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3" /></svg>
+        </button>
+        <button id="full" class="icon" aria-label="切换全屏" title="切换全屏 (F)">
+          <svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3h6v6M3 15v6h6m6 0h6v-6" /></svg>
+        </button>
+      </div>
+      <section id="hud" hidden>
+        <div id="objective"><small id="zone"></small><b id="goal"></b></div>
+        <div id="track"><div id="progress"></div></div>
+        <div id="toast"></div>
+        <div id="tag"></div>
+        <div id="expose"></div>
+        <div id="timer"></div>
+        <div id="tip"></div>
+        <div id="cycles"></div>
+      </section>
+      <div id="controls" hidden>
+        <div class="pad">
+          <button data-key="left" aria-label="向左">‹</button
+          ><button data-key="right" aria-label="向右">›</button>
+        </div>
+        <div class="pad">
+          <button data-key="scan" id="q">扫描</button><button data-key="use">调查</button
+          ><button data-key="roll">滑铲</button><button data-key="jump">跳跃</button>
+        </div>
+      </div>
+      <div id="bars" hidden></div>
+      <div id="rec" hidden><span>● REC</span> &nbsp; CAM 09 &nbsp; / &nbsp; 37 天前</div>
+      <button id="subtitle" hidden></button>
+      <div id="failure" hidden></div>
+      <div id="overlay" hidden>
+        <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="heading">
+          <small id="eyebrow"></small>
+          <h2 id="heading"></h2>
+          <div id="copy"></div>
+          <div id="options"></div>
+        </section>
+      </div>
+      <div id="boot">正在接入深渊-9 …</div>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

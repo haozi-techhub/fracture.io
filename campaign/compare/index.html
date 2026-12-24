@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a141e" />
+    <title>裂缝 FRACTURE · 新旧版本对比</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="compare.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 52 40" width="38" fill="currentColor" aria-hidden="true">
+            <path d="M0 36 21 1h10L11 36zm16 0 9-16 5 8-4 8zm14-20 5-9 17 29H32l5-8h1z" />
+          </svg>
+          <strong>FRACTURE</strong><span>裂缝</span>
+        </div>
+        <nav aria-label="完整游戏">
+          <a href="../../index.html" target="_blank" rel="noopener">原版主菜单</a>
+          <a href="../../play/" class="hot" target="_blank" rel="noopener"
+            ><svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor">
+              <path d="M0 0v14l12-7z" /></svg
+            >新版主菜单</a
+          >
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="bar">
+        <h1>新旧版本对比</h1>
+        <div id="modes" role="group" aria-label="画面对比方式">
+          <button aria-pressed="true">
+            <svg viewBox="0 0 20 16">
+              <rect x="1" y="2" width="7" height="12" rx="1" />
+              <rect x="12" y="2" width="7" height="12" rx="1" /></svg
+            >并排
+          </button>
+          <button aria-pressed="false">
+            <svg viewBox="0 0 20 16">
+              <path d="M7 2H1v12h6M13 2h6v12h-6M10 0v16M5 6 3 8l2 2m10-4 2 2-2 2" /></svg
+            >滑动
+          </button>
+        </div>
+      </div>
+      <div id="chapters" role="group" aria-label="选择对比章节"></div>
+      <section id="pair" aria-live="polite">
+        <div class="stage" hidden>
+          <img alt="新版实机开场" id="after" /><img alt="原版实机开场" id="before" />
+          <span class="left">原版</span><span class="right">新版</span>
+          <i>‹　›</i>
+          <input type="range" min="0" max="100" value="50" aria-label="原版画面占比" />
+        </div>
+        <article>
+          <div class="label">
+            <h2>原版</h2>
+            <span>Canvas 2D</span>
+          </div>
+          <button class="frame" aria-label="放大原版开场截图">
+            <img id="old" alt="原版实机开场" /><span>⛶</span>
+          </button>
+          <div class="play">
+            <p></p>
+            <a id="classic" href="../../play/classic.html" target="_blank" rel="noopener"></a>
+          </div>
+        </article>
+        <article class="new">
+          <div class="label">
+            <h2>新版</h2>
+            <span>Three.js 2.5D</span>
+          </div>
+          <button class="frame" aria-label="放大新版开场截图">
+            <img id="new" alt="新版实机开场" /><span>⛶</span>
+          </button>
+          <div class="play">
+            <p></p>
+            <a id="remake" href="../../play/" target="_blank" rel="noopener"></a>
+          </div>
+        </article>
+      </section>
+      <aside>
+        <button id="action">
+          <img id="feature" alt="" /><span><small>新版实战</small><b></b></span
+          ><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13v4h4m6 0h4v-4m0-6V3h-4M7 3H3v4" /></svg>
+        </button>
+        <p>
+          画面取自每章开场。直接试玩本章不会覆盖新版主线进度。<br />从第五章开始时，两版均默认保留情感模块。
+        </p>
+      </aside>
+    </main>
+    <dialog aria-labelledby="caption">
+      <div><span id="caption"></span><button id="close" aria-label="关闭">×</button></div>
+      <img id="large" alt="" />
+    </dialog>
+    <script src="compare.js"></script>
+  </body>
+</html>
