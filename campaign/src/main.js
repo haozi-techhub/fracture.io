@@ -6,6 +6,7 @@ import { theatre } from './theatre.js'
 import { letter, names, pitch, tones, levels } from './levels.js'
 import { script, endings } from './script.js'
 import { showPuzzle } from './puzzle.js'
+import { readTrial, storeTrial } from './power.js'
 import { sectorHUD } from './hud.js'
 import { soundSystem } from './audio.js'
 
@@ -96,11 +97,15 @@ const slot = 'fracture.campaign.v2'
 let saved = null,
   canSave = true
 const valid = (data) => restore(data) || safeState(data)
-try {
-  saved = valid(JSON.parse(localStorage.getItem(slot)))
-} catch {
-  canSave = false
+function syncSave() {
+  if (!canSave) return
+  try {
+    saved = valid(JSON.parse(localStorage.getItem(slot)))
+  } catch {
+    canSave = false
+  }
 }
+syncSave()
 function save(data) {
   if (practice) return
   saved = valid(data)
@@ -121,6 +126,7 @@ const chapter = () => run.ch || 1
 const zone = () => run.zone || stageName(run.cp)
 function lines() {
   if (!run.ch) return dialog[run.dialog]
+  if (run.dialog === 'circuit') return (run.powerTrial ? script.power : script.circuit)[run.powerBranch]
   if (run.dialog === 'decision') return script[run.kept ? 'keep' : 'erase']
   if (run.dialog === 'emotion' && !run.kept) return script.archived
   return script[run.dialog]
@@ -154,7 +160,9 @@ function releaseAll() {
   document.querySelectorAll('.held').forEach((e) => e.classList.remove('held'))
 }
 function showHome() {
-  if (/^#(chapter=[1-5]|bridge|hand(=erase|=choice)?)$/.test(location.hash))
+  syncSave()
+  if (run?.powerTrial) storeTrial(null)
+  if (/^#(chapter=[1-5]|bridge|power|hand(=erase|=choice)?)$/.test(location.hash))
     history.replaceState(null, '', location.href.split('#')[0])
   home = true
   practice = false
@@ -174,6 +182,34 @@ function start(data, ch = data?.ch || 1, free = false, kept = true) {
 function practiceBridge() {
   const cp = levels[3].bridge.checkpoint
   start({ v: 2, ch: 3, cp, kept: true, flags: { data: true, memory: true, sync: true } }, 3, true)
+}
+function practicePower(resume = false, suggested = '') {
+  const trial = resume ? readTrial() : null
+  if (!trial) storeTrial(null)
+  const { powerCheckpoint, observationCheckpoint } = levels[2]
+  const flags = { pass: true, breaker: true }
+  const pending = trial?.cp === powerCheckpoint && trial.pending === true
+  if (trial && !pending) flags.circuit = true
+  start(
+    { v: 2, ch: 2, cp: trial?.cp ?? powerCheckpoint, kept: true, flags, powerBranch: trial?.branch },
+    2,
+    true,
+  )
+  run.powerTrial = { suggested }
+  run.save = (data) => storeTrial(data.powerBranch, data.cp, !data.flags.circuit)
+  if (location.hash !== '#power') history.replaceState(null, '', '#power')
+  if (run.cp === powerCheckpoint) run.x = run.level.nodes.find((n) => n.id === 'circuit').x
+  if (!trial) {
+    run.interact(run.near)
+    puzzle()
+  } else if (run.cp === observationCheckpoint) panel('powerDone')
+}
+function leavePowerTrial() {
+  storeTrial(null)
+  run.powerTrial = null
+  run.save = save
+  history.replaceState(null, '', location.href.split('#')[0])
+  closePanel()
 }
 // Only the standalone shortcuts show the comparison menu. Starting on the
 // rooftop follows the normal story flow without touching the campaign save.
@@ -294,7 +330,19 @@ function panel(id) {
     buttons.appendChild(btn)
     return btn
   }
-  if (id === 'sound') {
+  if (id === 'powerDone') {
+    const repaired = run.powerBranch === 'service'
+    $('eyebrow').textContent = '02　/　最后一格电'
+    $('heading').textContent = '已抵达观察室'
+    $('copy').textContent = repaired
+      ? '检修装置关掉了第一道光束。断电的第二机位里，似乎还留着什么。'
+      : '你带着那半步的线索穿过了两道红外线。观察室的备份已经可以读取。'
+    add(repaired ? '再试第二机位' : '再试红外检修', () =>
+      practicePower(false, repaired ? 'camera' : 'service'),
+    )
+    add('继续第二章', leavePowerTrial)
+    add('返回标题', showHome)
+  } else if (id === 'sound') {
     $('eyebrow').textContent = 'FRACTURE　/　AUDIO'
     $('heading').textContent = '声音设置'
     $('copy').textContent = sound.unavailable
@@ -311,6 +359,7 @@ function panel(id) {
       b.innerHTML =
         '<b>0' + i + '</b><div>' + letter(i) + '<small>' + pitch[i] + '</small></div><span>›</span>'
     }
+    add('试玩「最后一格电」', () => practicePower()).className = 'power-link'
     add('试玩回声桥', practiceBridge).className = 'bridge-link'
     add('试玩「那只手」', () => practiceHand('')).className = 'hand-link'
     add('返回标题', closePanel)
@@ -322,6 +371,7 @@ function panel(id) {
     })
   } else if (pause) {
     add('继续', closePanel)
+    if (run.powerTrial) add('重新配电', () => practicePower())
     if (run.handPractice) add('从屋顶重选', () => practiceHand('choice'))
     add('操作说明', () => panel('help'))
     add('声音设置', openSound)
@@ -384,7 +434,12 @@ function press(id, k) {
   if (k === 'left') walkToHand = false
   if (run.mode === 'hand' && k === 'jump' && run.hand.response >= 1) k = 'use'
   if ((k === 'use' || k === 'jump') && run.mode === 'dialog') {
+    if (run.powerView === 'camera' && run.time < 0.9) {
+      run.time = 0.9
+      return
+    }
     if (++run.line >= lines().length) run.finishDialog()
+    else if (run.dialog === 'circuit' && run.line === 1) run.saveGame()
     return
   }
   held.set(id, k)
@@ -405,7 +460,8 @@ window.addEventListener('keydown', (e) => {
     if (popup === 'puzzle') {
       run.mode = 'play'
       closePanel()
-    } else if (popup === 'help' && !home) panel('pause')
+    } else if (popup === 'powerDone') leavePowerTrial()
+    else if (popup === 'help' && !home) panel('pause')
     else if (popup === 'done') showHome()
     else if (popup) closePanel()
     else if (!home) panel('pause')
@@ -419,7 +475,7 @@ window.addEventListener('keydown', (e) => {
     const buttons = Array.from(
       $(
         popup === 'puzzle' ? 'console' : popup === 'sound' && !sound.unavailable ? 'sheet' : 'options',
-      ).querySelectorAll('button:enabled, input:enabled'),
+      ).querySelectorAll('button:enabled:not([tabindex="-1"]), input:enabled'),
     )
     buttons[
       (buttons.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length
@@ -427,7 +483,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
-  if (popup === 'puzzle') puzzleKey?.(e)
+  if (popup === 'puzzle') {
+    puzzleKey?.(e)
+    return
+  }
   if (popup || home) {
     if (home && !popup && e.code === 'Enter' && !e.repeat && document.activeElement.tagName !== 'BUTTON')
       start(saved)
@@ -482,6 +541,7 @@ function advance() {
     if (inHand && run.handPractice && run.flags.empathy) run.handResult = true
   }
   pressed.clear()
+  if (run.powerTrial && run.cp === run.level.observationCheckpoint) panel('powerDone')
   if (run.mode === 'panel') puzzle()
   if (run.mode === 'done') {
     panel('done')
@@ -581,18 +641,26 @@ function ui() {
     const label = { imprint: '留影', record: run.recorded ? '重录' : '录制', sync: '同步' }
     html('act', label[type] || '调查')
   }
-  $('bars').hidden = mode !== 'credits' && mode !== 'mirror' && mode !== 'end'
+  const feed = run.powerView
+  $('bars').hidden = !feed && mode !== 'credits' && mode !== 'mirror' && mode !== 'end'
   const replay = mode === 'dialog' && run.dialog === 'replay'
-  $('rec').hidden = !replay && (mode !== 'end' || time < 1.7)
+  $('rec').hidden = !feed && !replay && (mode !== 'end' || time < 1.7)
   if (!$('rec').hidden)
     html(
       'rec',
-      replay ? '<span>● 回放</span>　CAM 02　/　玻璃走廊' : '<span>● REC</span>　CAM 09　/　37 天前',
+      feed === 'camera'
+        ? '<span>● 残片</span>　CAM 02　/　玻璃走廊'
+        : feed === 'service'
+          ? '<span>● 检修中</span>　IR 04　/　红外通道'
+          : replay
+            ? '<span>● 回放</span>　CAM 02　/　玻璃走廊'
+            : '<span>● REC</span>　CAM 09　/　37 天前',
     )
   $('failure').hidden = mode !== 'dead'
   const recordingHand = run.hand?.response >= 0 && !run.kept && run.hand.response < 3.84
   $('scanlines').hidden = !(
     recordingHand ||
+    feed === 'camera' ||
     replay ||
     (playing && run.scan > 0) ||
     (mode === 'end' && time > 1.5)
@@ -604,7 +672,8 @@ function ui() {
   $('subtitle').hidden = true
   if (home) return
   if (memory) return memoryUI()
-  if (mode === 'dialog') caption(...lines()[run.line], touch ? '轻触继续 ›' : 'E / 点击继续 ›')
+  if (mode === 'dialog' && (feed !== 'camera' || time >= 0.9))
+    caption(...lines()[run.line], touch ? '轻触继续 ›' : 'E / 点击继续 ›')
   if (mode === 'credits')
     caption('结局 ' + run.ending + ' · ' + endings[run.ending].name, 'F R A C T U R E', '')
   if (mode === 'mirror') {
@@ -692,6 +761,7 @@ function frame(now) {
 }
 const direct = Number(location.hash.match(/^#chapter=([1-5])$/)?.[1])
 if (location.hash === '#bridge') practiceBridge()
+else if (location.hash === '#power') practicePower(true)
 else if (/^#hand(=erase|=choice)?$/.test(location.hash)) practiceHand(location.hash.split('=')[1] || '')
 else if (direct) start(null, direct, true)
 else showHome()

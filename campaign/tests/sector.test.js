@@ -70,7 +70,7 @@ test('02 dates, switching off the first turret, timed lights and exit', () => {
   jump(43.58)
   wait(2, 50)
   jump(51.56)
-  use('circuit')
+  use('circuit', 'camera')
   wait(3, 69)
   jump(72.55)
   wait(4, 76.8)

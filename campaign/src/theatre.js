@@ -289,7 +289,7 @@ export function theatre(canvas) {
       return [50 + 50 * v.x, 50 - 50 * v.y]
     },
     draw(r, t, dt, _, reduced) {
-      if (r.mode === 'dialog' && r.dialog === 'replay') {
+      if (r.powerView === 'camera' || (r.mode === 'dialog' && r.dialog === 'replay')) {
         if (!scenes.has('replay')) scenes.set('replay', playback())
         const reel = scenes.get('replay')
         reel.update(r, t, cam, reduced)
@@ -331,6 +331,12 @@ export function theatre(canvas) {
         cy += (shot.y - cy) * memoryMix
         cz += (shot.z - cz) * memoryMix
         tilt += (shot.tilt - tilt) * memoryMix
+      }
+      if (r.powerView === 'service') {
+        // Frame ARIA and the disabled emitter in the same shot.
+        cx = (r.x + r.level.lamps[r.level.serviceLamp][0]) / 2
+        cy = 2.3
+        cz = Math.max(18, 30 / cam.aspect)
       }
       cam.position.set(cx, cy + tilt, cz)
       cam.lookAt(cx, cy, 0)

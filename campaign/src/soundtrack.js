@@ -123,7 +123,11 @@ export class Cues {
       // Warn just before a nearby patrol light reactivates, once per cycle.
       const i = r.lights.findIndex(
         (b, j) =>
-          !(j === 0 && r.flags.breaker) && !b.active && b.remain < 0.55 && Math.abs(b.pos - r.x) < 3.5,
+          !b.service &&
+          !(j === 0 && r.flags.breaker) &&
+          !b.active &&
+          b.remain < 0.55 &&
+          Math.abs(b.pos - r.x) < 3.5,
       )
       if (i >= 0 && i !== this.warning) play('alert', 0.18, 1.25)
       this.warning = i

@@ -1,7 +1,9 @@
 import { clamp, ease } from '../../demo/src/run.js'
 import { floorAt, levels, signal, endOptions, tapeSeconds, tapeFrames } from './levels.js'
+import { isPowerBranch } from './power.js'
 
 const dt60 = 1 / 60
+const delayBuffer = 0.15
 export const offerTime = 2.65
 export const handCenter = levels[5].nodes.find((n) => n.id === 'empathy').x
 export const handStart = levels[5].floors.find((s) => s.a <= handCenter && s.b >= handCenter).a
@@ -32,6 +34,11 @@ export function safeState(data) {
   }
   if (ch === 4 && !flags.decision && !kept) return null
   const state = { v: 2, ch, cp, flags, kept }
+  // Older saves with a completed circuit have no feed. Keep their original lamp cycle.
+  if (ch === 2 && cp >= level.powerCheckpoint && flags.pass && isPowerBranch(data.powerBranch)) {
+    state.powerBranch = data.powerBranch
+    if (!flags.circuit && data.powerSeen === true) state.powerSeen = true
+  }
   const route = data.route
   if (
     cp === level.bridge?.checkpoint &&
@@ -53,8 +60,15 @@ export class Sector {
     this.kept = state?.kept ?? kept
     this.cp = state?.cp ?? 0
     this.flags = state?.flags ?? {}
+    this.powerBranch = state?.powerBranch ?? ''
     this.t = this.deaths = this.tries = 0
     this.reset()
+    if (this.powerBranch && !this.flags.circuit) {
+      // Power was committed, but the player left before the scene finished.
+      this.x = this.goal.x
+      this.say('circuit')
+      if (state.powerSeen) this.line = 1
+    }
     if (state?.route) {
       // Replay the inputs with the real switch and physics checks before enabling disk writes.
       this.interact(this.near)
@@ -97,7 +111,13 @@ export class Sector {
     this.recorded = !!retry
     this.echo = retry ? this.tape[0] : null
     this.power = [0, 0]
+    this.powerDuration = [0, 0]
     this.releaseDirection = false
+    if (this.ch === 4) {
+      // Restarting or loading a rooftop checkpoint begins a fresh attempt from here.
+      this.pendingDelay = null
+      for (const n of this.level.nodes) if (n.type === 'delay' && n.x >= x) delete this.flags[n.id]
+    }
     this.hunter = x - 7
     this.waitForRun = !!this.chasing
     this.trail = []
@@ -109,6 +129,8 @@ export class Sector {
   saveGame() {
     const data = { v: 2, ch: this.ch, cp: this.cp, flags: { ...this.flags }, kept: this.kept }
     if (this.bridge && this.recorded) data.route = this.route
+    if (this.powerBranch) data.powerBranch = this.powerBranch
+    if (this.dialog === 'circuit' && this.line > 0 && !this.flags.circuit) data.powerSeen = true
     this.save(data)
   }
   get goal() {
@@ -169,16 +191,39 @@ export class Sector {
   get chasing() {
     return this.ch === 4 && this.flags.radio && this.x < 85.5 && !this.flags.shadow
   }
+  canPromptDelay(n) {
+    if (this.waitForRun || this.pendingDelay || !this.chasing) return false
+    // Only advertise an airborne press when the current descent reaches the roof in time.
+    return this.ground || (!this.grip && this.vy < 0 && this.y - n.y <= -this.vy * delayBuffer)
+  }
+  resolveDelay(dt) {
+    const pending = this.pendingDelay
+    pending.remaining -= dt
+    if (pending.remaining < 0 || !this.chasing || this.near !== pending.node) {
+      this.pendingDelay = null
+    } else if (this.ground) {
+      this.pendingDelay = null
+      this.interact(pending.node)
+    }
+  }
   get shortcut() {
     return this.level.shortcuts?.find(([a, b]) => this.hunter > a && this.hunter < b)
   }
   get zone() {
     return this.level.checks[this.cp][1]
   }
+  get powerView() {
+    return this.mode === 'dialog' && this.dialog === 'circuit' && this.line === 0 && this.powerBranch
+  }
+  get inPowerCorridor() {
+    return this.powerBranch && this.flags.circuit && this.cp < this.level.observationCheckpoint
+  }
   get lights() {
-    return (this.level.lamps || []).map((b, i) =>
-      signal(b, this.beamClock, i === 0 && this.flags.breaker, this.tries >= 2 ? 0.8 : 1),
-    )
+    return (this.level.lamps || []).map((b, i) => {
+      if (this.powerBranch === 'service' && i === this.level.serviceLamp)
+        return { pos: b[0], active: false, remain: 0, service: true }
+      return signal(b, this.beamClock, i === 0 && this.flags.breaker, this.tries >= 2 ? 0.8 : 1)
+    })
   }
   get pulse() {
     return (
@@ -194,6 +239,7 @@ export class Sector {
   }
   die(reason) {
     if (this.mode !== 'play') return
+    if (this.ch === 4) this.pendingDelay = null
     this.mode = 'dead'
     this.deadReason = reason
     this.deaths++
@@ -257,6 +303,7 @@ export class Sector {
       return
     }
     if (n.type === 'delay') {
+      if (this.flags[n.id]) return
       this.delay += 2.1
       this.complete(n.id)
       this.hint('干扰生效，幽影停滞 2 秒', 1.6)
@@ -290,6 +337,11 @@ export class Sector {
   }
   solve(type, answer) {
     if (this.mode !== 'panel' || type !== this.panel) return
+    if (type === 'circuit') {
+      if (this.goal.id !== 'circuit' || !isPowerBranch(answer)) return
+      this.powerBranch = answer
+      this.saveGame()
+    }
     if (type === 'choice') {
       if (typeof answer !== 'boolean') return
       this.kept = answer
@@ -302,13 +354,18 @@ export class Sector {
     }
     this.say(this.goal.id)
   }
-  powerBridge(frame) {
+  powerBridge(frame, index) {
     const { pads, radius, hold } = this.bridge
+    const drain = this.tries >= 2 && this.recorded ? dt60 * 0.8 : dt60
     for (let i = 0; i < pads.length; i++) {
-      const pressed = frame.ground && Math.abs(frame.x - pads[i]) <= radius
-      if (pressed && this.onRail && i === this.hits.length) this.hits.push(this.tape.length - 1)
-      const drain = this.tries >= 2 && this.recorded ? dt60 * 0.8 : dt60
-      this.power[i] = pressed ? hold : Math.max(0, this.power[i] - drain)
+      // A skipped 01 must not light 02, even on replay of a corrected take.
+      const eligible = this.recorded ? index >= this.hits[i] : i <= this.hits.length
+      if (eligible && frame.ground && Math.abs(frame.x - pads[i]) <= radius) {
+        if (this.onRail && i === this.hits.length) this.hits.push(index)
+        // Slow takes still allow a full 0.6 s to react after 02 comes on.
+        const overlap = this.recorded && i === 0 ? (this.hits[1] - index + 1) * dt60 + 0.6 : 0
+        this.powerDuration[i] = this.power[i] = Math.max(hold, overlap)
+      } else this.power[i] = Math.max(0, this.power[i] - drain)
     }
   }
   updateTape(input) {
@@ -317,7 +374,7 @@ export class Sector {
       const frame = { x, y, face, vx, vy, ground, walk, slide }
       this.route += packMove(input)
       this.tape.push(frame)
-      this.powerBridge(frame)
+      this.powerBridge(frame, this.tape.length - 1)
       this.recording = (tapeFrames - this.tape.length) * dt60
       if (!this.recording) {
         const missed = this.hits.length + 1
@@ -336,8 +393,9 @@ export class Sector {
       return
     }
     if (this.recorded) {
-      this.echo = this.tape[this.playback++ % this.tape.length]
-      this.powerBridge(this.echo)
+      const index = this.playback++ % this.tape.length
+      this.echo = this.tape[index]
+      this.powerBridge(this.echo, index)
     }
   }
   bridgeFall() {
@@ -347,7 +405,7 @@ export class Sector {
     if (d.expired && !d.jumped) return prefix + '桥面已熄灭，金色光条耗尽前起跳。'
     if (!d.forward) return prefix + '跟着残影向右跳。'
     if (d.pad === 1) return prefix + '最后一跳，从 02 右侧白箭头跳向对岸。'
-    if (d.pad === 0) return prefix + (d.dark ? '等 02 亮起，从 01 右侧起跳。' : '从 01 右侧白箭头跳向 02。')
+    if (d.pad === 0) return prefix + (d.dark ? '走到 01 右侧，等 02 亮起再跳。' : '从 01 右侧白箭头跳向 02。')
     return prefix + (d.dark ? '等 01 亮起，再从岸边起跳。' : '跑到岸边，起跳到 01。')
   }
   chase(dt) {
@@ -392,9 +450,14 @@ export class Sector {
     this.flash -= dt
     this.noteTime -= dt
     if (this.noteTime <= 0) this.cue = ''
-    if (input.use && this.near && this.ground) {
-      this.interact(this.near)
-      if (this.mode !== 'play') return
+    if (input.use) {
+      const n = this.near
+      if (n && this.ground) {
+        this.interact(n)
+        if (this.mode !== 'play') return
+      } else if (this.chasing && n?.type === 'delay') {
+        this.pendingDelay = { node: n, remaining: delayBuffer }
+      }
     }
     this.scan = this.bridge ? 0 : input.scan && this.ch !== 4 ? 3.25 : Math.max(0, this.scan - dt)
     this.fx = Math.max(0, this.fx - 2 * dt)
@@ -404,6 +467,7 @@ export class Sector {
     if (!input.left && !input.right) this.releaseDirection = false
     const support = this.bridge && this.recorded && this.ground && this.level.floors[this.floor]
     this.move(dt, this.releaseDirection ? {} : input)
+    if (this.pendingDelay) this.resolveDelay(dt)
     // The character can drift past the next platform before the fall is registered.
     // Remember the launch surface, including power on the exact frame of departure.
     if (support && !this.ground) {

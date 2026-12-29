@@ -1,4 +1,5 @@
 @import '../../demo/src/style.css';
+@import './power.css';
 #theatre,
 #panel {
   position: absolute;
@@ -54,8 +55,7 @@
   gap: 7px;
   margin: auto;
 }
-.keys.code,
-.keys.circuit {
+.keys.code {
   max-width: 290px;
 }
 .keys.code button:last-child {
@@ -67,14 +67,6 @@
   background: #1c364bc9;
   border: 1px solid #8fc0ce66;
   font-weight: 600;
-}
-.keys.circuit button {
-  color: #ffcc84;
-  background: #a056292b;
-  border-color: #ce915c;
-}
-.keys.circuit button:last-child {
-  color: #ff784f;
 }
 .keys button:disabled {
   border-color: #8faab329;
@@ -248,6 +240,17 @@
   #sheet.picker #options {
     gap: 4px;
     margin-top: 6px;
+  }
+  @media (min-width: 561px) {
+    #sheet.picker #options .episode:nth-child(-n+4) {
+      grid-column: auto;
+    }
+    #sheet.picker #options button:not(.episode) {
+      min-height: 36px;
+    }
+    #overlay:has(.picker) {
+      padding-block: 6px;
+    }
   }
   #chapters {
     font-size: 12px;

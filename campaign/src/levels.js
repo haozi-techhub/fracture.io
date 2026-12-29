@@ -4,7 +4,7 @@ export const titles = ['', '抵达', '深入', '裂缝', '追逐', '选择']
 export const pitch = [
   '',
   '穿过碎冰，查明失联信号的来源。',
-  '在巡逻光束中恢复地下实验室的供电。',
+  '穿过巡逻光束，决定把最后一格电留给谁。',
   '在回声桥录下五秒脚步，和自己的残影一起过桥。',
   '抢在幽影之前抵达屋顶，决定情感模块的去留。',
   '穿过四座记忆回廊，决定 ARIA 的未来。',
@@ -39,11 +39,14 @@ export const levels = {
     nodes: [
       [7, '核对日志日期', 'pass', 'code'],
       [19, '关闭一号炮台', 'breaker', 'archive', 0.5],
-      [62, '修复供电回路', 'circuit', 'circuit'],
+      [62, '分配最后一格电', 'circuit', 'circuit'],
       [89, '陈维的录音', 'mei', 'archive'],
       [101, '读取监控备份', 'file', 'talk'],
       [125, '进入数据核心', 'down', 'exit'],
     ],
+    powerCheckpoint: 4,
+    observationCheckpoint: 6,
+    serviceLamp: 3,
     lamps: [
       [31.9, 0],
       [38, 2.5],
@@ -54,7 +57,7 @@ export const levels = {
       [107, 5.5],
       [115, 2],
     ],
-    info: '备用电源只能维持一次下行。找到陈维日志上的日期，进入配电台。',
+    info: '用陈维的日志日期打开门禁，前往配电台。检修红外和恢复第二机位只能选一项。',
   },
   3: {
     bridge: {

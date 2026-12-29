@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { tapeFrames } from '../src/levels.js'
+import { floorAt, tapeFrames } from '../src/levels.js'
 import { Sector } from '../src/sector.js'
 
 const config = runInNewContext(
@@ -33,8 +33,89 @@ function bridge(save, data = checkpoint) {
     }
     walkTo([76, 82, 89, 95][jumps])
   }
-  return { r, tick, record, cross }
+  return { r, tick, record, cross, walkTo }
 }
+
+// Wait between the switches, leaving only the last ten frames for 02.
+function slowTake(tick) {
+  tick(1, { use: true })
+  tick(8)
+  tick(94, { right: true })
+  tick(128)
+  tick(65, { right: true })
+  tick(4)
+}
+
+test('03 a slow take allows waiting on 01 for 02 and another 0.6 s after Continue', () => {
+  let saved
+  const first = bridge((data) => (saved = data))
+  slowTake(first.tick)
+  assert.ok(first.r.recorded)
+  const { r, tick, cross, walkTo } = bridge(undefined, saved)
+  cross(1)
+  walkTo(83.2)
+  const span = r.level.floors[r.floor]
+  assert.equal(span.pad, 0)
+  tick(r.hits[1] - r.playback)
+  assert.equal(r.power[1], 0)
+  assert.ok(r.ground && floorAt(span, r).present)
+  tick(1)
+  assert.ok(r.power[1] > 0 && r.power[0] >= 0.6)
+  tick(36)
+  assert.ok(r.ground && floorAt(span, r).present)
+  for (const target of [90.1, 95]) {
+    tick(1, { right: true, jump: true })
+    walkTo(target)
+  }
+  assert.equal(r.goal.id, 'archive')
+  assert.equal(r.deaths, 0)
+})
+
+test('03 an out-of-order 02 stays dark when recording and replaying a corrected route', () => {
+  const { r, tick } = bridge()
+  tick(1, { use: true })
+  tick(8)
+  tick(48, { right: true })
+  tick(1, { right: true, jump: true })
+  tick(120, { right: true })
+  assert.ok(r.ground && Math.abs(r.x - r.bridge.pads[1]) < r.bridge.radius)
+  const skipped = r.tape.length
+  assert.deepEqual(r.hits, [])
+  assert.deepEqual(r.power, [0, 0])
+  // Slide back over 01, then turn around and catch 02 before the take ends.
+  tick(1, { left: true, roll: true })
+  tick(58, { left: true })
+  tick(1, { right: true, roll: true })
+  tick(tapeFrames - r.tape.length, { right: true })
+  assert.ok(r.recorded)
+  tick(skipped)
+  assert.deepEqual(r.power, [0, 0])
+  tick(r.hits[1] - skipped)
+  assert.ok(r.power[0] > 0 && r.power[1] === 0)
+  tick(1)
+  assert.ok(r.power[1] > 0)
+})
+
+test('03 ordinary takes retain the original hold and two falls still extend slow takes', () => {
+  const { r, tick, record } = bridge()
+  record()
+  tick(r.hits[0] + 1)
+  assert.equal(r.power[0], r.bridge.hold)
+  slowTake(tick)
+  const duration = []
+  for (let attempt = 0; attempt < 3; attempt++) {
+    tick(r.hits[1] + 1)
+    duration.push(r.power[0])
+    if (attempt === 2) break
+    tick(120, { right: true })
+    assert.equal(r.mode, 'dead')
+    for (let i = 0; i < 90 && r.mode === 'dead'; i++) r.step(1 / 60)
+    assert.ok(r.recorded && r.mode === 'play')
+  }
+  assert.ok(duration[0] >= 0.6)
+  assert.equal(duration[0], duration[1])
+  assert.ok(duration[2] > duration[1])
+})
 
 test('03 failed rerecords restore the last good replay in place without persistent storage', () => {
   const { r, record, cross } = bridge()

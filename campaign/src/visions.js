@@ -23,9 +23,41 @@ export function playback() {
   bake(bridge)
   const aria = explorer(scene),
     echo = explorer(scene, true)
+  const prints = group(scene, 78, 0.045, -3.35)
+  for (const [x, z] of [
+    [-0.67, 0.19],
+    [0, -0.19],
+    [0.67, 0.19],
+  ]) {
+    const sole = group(prints, x, 0, z)
+    const tint = x > 0 ? '!#ffb56e' : '!#abebee'
+    box(sole, tint, -0.2, 0, 0, 0.15, 0.02, 0.26)
+    for (const offset of [-0.02, 0.1, 0.22])
+      box(sole, tint, offset, 0, 0, 0.085, 0.02, offset === 0.22 ? 0.23 : 0.3)
+    if (x > 0) {
+      for (const i of [-1, 1])
+        for (const j of [-1, 1]) {
+          box(sole, tint, i * 0.38, 0, j * 0.32, 0.15, 0.02, 0.022)
+          box(sole, tint, i * 0.45, 0, j * 0.25, 0.022, 0.02, 0.16)
+        }
+      glow(sole, '#ff9e42', 0, 0.05, 0, 1.35, 0.85)
+    }
+  }
   return {
     scene,
     update(r, t, cam, reduced) {
+      const fragment = r.powerView === 'camera'
+      prints.visible = fragment
+      echo.root.visible = !fragment
+      if (fragment) {
+        // A truncated image: keep the identity and the gesture for chapter three.
+        const time = reduced ? 1.1 : Math.min(1.1, r.time)
+        aria.pose(78, 0, time)
+        prints.children[2].visible = time >= 0.68
+        cam.position.set(81.6, 6.4, Math.max(5.2, 6.4 / cam.aspect))
+        cam.lookAt(78.35, 0.78, -1.16)
+        return
+      }
       const p = ease((r.time - 0.35) / 3.7)
       aria.pose(78, 0, t)
       echo.pose(78 + p * 4.26, 0, t, { vx: p > 0 && p < 1 ? 3 : 0, walk: p * 17 }, ease((p - 0.78) * 5))

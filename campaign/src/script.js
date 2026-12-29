@@ -3,6 +3,10 @@ const item = (ch, i) => LevelData.get(ch, 1).interactables[i]
 const clean = (entries) =>
   entries.filter((d) => d.text && !d.text.startsWith('—— 结局')).map((d) => [d.speaker, d.text])
 const lines = (ch, i) => clean(item(ch, i).dialogue)
+const power = {
+  service: [['配电台', '第一道红外已停机。右侧还有一束，等它熄灭再跳。']],
+  camera: [['ARIA', '我已经停下了。玻璃那边……怎么还多了半步？']],
+}
 export const endings = StoryData.endings
 export const script = {
   pass: [
@@ -10,10 +14,19 @@ export const script = {
     ['ARIA', '先去找配电台。来不及等的话，我可以贴地滑过光束。'],
   ],
   breaker: [...lines(2, 0), ['安保终端', '一号炮台离线。']],
-  circuit: [
-    ['SILO', '主电源已接通。观察室的备份也被恢复了。'],
-    ['ARIA', '你听起来好像有些失望。'],
-  ],
+  power,
+  circuit: {
+    service: [
+      ...power.service,
+      ['SILO', '主电源已接通。观察室的备份也被恢复了。'],
+      ['ARIA', '你听起来好像有些失望。'],
+    ],
+    camera: [
+      ...power.camera,
+      ['SILO', '走廊里只有你一个人。观察室的备份已恢复。'],
+      ['ARIA', '我还没问你走廊里有几个人。'],
+    ],
+  },
   mei: lines(2, 2),
   file: lines(2, 3),
   down: lines(2, 4),
@@ -68,12 +81,6 @@ export const puzzles = {
     clue: '陈维的日志写于 2047 年 11 月 14 日。输入四位月日。',
     keys: [1, 2, 3, 4, 5, 6, 7, 8, 9, 0],
     answer: item(1, 3).puzzle.answer.split('').map(Number),
-  },
-  circuit: {
-    title: '给观察室供电',
-    clue: '从金色起点出发，依次点亮相邻的铜色触点，接到右下角。灰色触点已烧毁。',
-    keys: Array.from({ length: 16 }, (_, i) => i),
-    answer: item(2, 1).puzzle.solution.flatMap((v, i) => (v ? [i] : [])),
   },
   memory: {
     title: '拼接实验记录',

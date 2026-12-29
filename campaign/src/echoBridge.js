@@ -8,7 +8,7 @@ const ink = '#102338'
 // The upper rail is only solid for the recording. Its two switches project
 // onto the lower, playable spans. floorAt drives both light and collision.
 export function echoBridge(scene, level) {
-  const { lane, pads, radius, hold } = level.bridge
+  const { lane, pads, radius } = level.bridge
   const left = level.nodes.find((n) => n.id === 'imprint').x
   const right = level.nodes.find((n) => n.id === 'sync').x
   const link = group(scene, left, 0.055, 0)
@@ -85,7 +85,7 @@ export function echoBridge(scene, level) {
       plate.visible = f.present
       trace.visible = !f.present
       lit.visible = !!r.bridge && f.present
-      bar.scale.x = ((s.b - s.a) * r.power[i]) / hold
+      if (lit.visible) bar.scale.x = ((s.b - s.a) * r.power[i]) / r.powerDuration[i]
       beam.position.y = reduced ? 0 : -((t * 2) % 1) * 0.25
     }
   })

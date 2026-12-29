@@ -1,14 +1,30 @@
 import { puzzles } from './script.js'
 import { endOptions } from './levels.js'
+import { showPowerPanel } from './powerPanel.js'
 
 export function showPuzzle(el, r, close, play) {
+  function backToScene() {
+    r.mode = 'play'
+    close()
+  }
+  if (r.panel === 'circuit') {
+    return showPowerPanel(
+      el,
+      play,
+      r.powerTrial?.suggested,
+      (branch) => {
+        r.solve('circuit', branch)
+        close()
+      },
+      backToScene,
+    )
+  }
   const type = r.panel,
     p = puzzles[type],
     trace = [],
-    grid = type === 'circuit',
     pin = type === 'code'
   const choices = !!p.labels
-  const count = grid ? 4 : pin ? 3 : choices ? 1 : 2
+  const count = pin ? 3 : choices ? 1 : 2
   el.innerHTML =
     '<small>ABYSS–09 &nbsp; / &nbsp; 0' +
     r.ch +
@@ -36,14 +52,10 @@ export function showPuzzle(el, r, close, play) {
     if (message) play('error', 0.26, 0.7)
     status.textContent = message
     if (choices) return
-    out.textContent = grid
-      ? '回路　' + trace.length + ' / ' + p.answer.length
-      : Array.from(p.answer, (_, i) => trace[i] ?? '＿').join(pin ? '　' : '  ›  ')
+    out.textContent = Array.from(p.answer, (_, i) => trace[i] ?? '＿').join(pin ? '　' : '  ›  ')
     Array.from(keys.children).forEach((btn, i) => {
       const j = trace.indexOf(p.keys[i])
       btn.classList.toggle('on', j >= 0 && !pin)
-      if (grid && p.answer.includes(i))
-        btn.textContent = j >= 0 ? j + 1 : i === 0 ? '起' : i === 15 ? '终' : '◉'
     })
   }
   function choose(value) {
@@ -52,10 +64,6 @@ export function showPuzzle(el, r, close, play) {
       if (!pin && trace.includes(value)) {
         trace.splice(trace.indexOf(value))
         refresh()
-        return
-      }
-      if (grid && p.answer[trace.length] !== value) {
-        refresh('电路未连通，请从上个触点继续。')
         return
       }
       trace.push(value)
@@ -75,11 +83,7 @@ export function showPuzzle(el, r, close, play) {
     close()
   }
   p.keys.forEach((v, i) => {
-    const b = add(keys, choices ? p.labels[i] : grid ? '×' : v, () => choose(v))
-    if (grid) {
-      b.disabled = !p.answer.includes(i)
-      b.setAttribute('aria-label', '触点 ' + (i + 1))
-    }
+    const b = add(keys, choices ? p.labels[i] : v, () => choose(v))
     if (type === 'ending' && !endOptions(r.kept).includes(v)) {
       b.disabled = true
       b.textContent += '　·　需保留情感'
@@ -90,10 +94,7 @@ export function showPuzzle(el, r, close, play) {
       trace.pop()
       refresh()
     })
-  add(back, '返回现场', () => {
-    r.mode = 'play'
-    close()
-  })
+  add(back, '返回现场', backToScene)
   refresh()
   keys.querySelector('button:enabled').focus({ preventScroll: true })
   return (e) => {
