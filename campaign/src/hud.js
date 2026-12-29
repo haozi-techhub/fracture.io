@@ -7,7 +7,7 @@ function guidance(r, touch) {
     use = touch ? '调查' : '<kbd>E</kbd>'
   if (r.releaseDirection) return '松开方向键，再重新起步'
   if (r.waitForRun) return touch ? '按住右箭头，继续逃离' : '按住 <kbd>D</kbd> 或 <kbd>→</kbd> 继续逃离'
-  if (cue) return cue
+  if (cue && !r.recovered) return cue
   if (r.bridge || near?.id === 'route') {
     if (r.onRail) {
       if (r.hits.length === 2) return '两个开关已点亮，松开方向键等待回放'
@@ -89,7 +89,7 @@ export function sectorHUD(r, { html, $, indicators, pin, touch, practice, canSav
   const message = r.recorded
     ? (saved ? '✓ 路线已保存' : '✓ 路线已录好')
     : (saved ? '✓ 已保存' : '✓ 已到达安全点')
-  html('toast', r.flash > 0 ? message : '')
+  html('toast', r.recovered && r.cue ? r.cue : r.flash > 0 ? message : '')
   html('tip', guidance(r, touch))
   const tag =
     !r.recording &&

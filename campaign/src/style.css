@@ -371,3 +371,143 @@
     gap: 10px;
   }
 }
+
+#options .hand-link {
+  color: #ffcf9d;
+  background: #663f246e;
+  border-bottom: 1px solid #ffba75b3;
+}
+#sheet.picker #options button:last-child {
+  grid-column: 1 / -1;
+}
+#memory {
+  --memory-color: #ffd299;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, #0816276b, transparent 24%, transparent 70%, #04142390);
+}
+#memory.erased {
+  --memory-color: #90f7ff;
+}
+#memory button {
+  pointer-events: auto;
+  min-height: 44px;
+}
+.memory-title {
+  position: absolute;
+  top: 5.5%;
+  left: max(env(safe-area-inset-left), 5vw);
+  text-shadow: 0 2px 8px #07192f91;
+}
+.memory-title small,
+#handResult small {
+  display: block;
+  color: var(--memory-color);
+  font-weight: 650;
+  font-size: clamp(12px, 1.15vw, 16px);
+  letter-spacing: 0.15em;
+}
+.memory-title b {
+  display: inline-block;
+  font-size: clamp(24px, 2.7vw, 44px);
+  margin: 0.22em 0.32em 0 0;
+  letter-spacing: 0.16em;
+}
+.memory-title span {
+  display: inline-block;
+  font-weight: 550;
+  font-size: clamp(12px, 1vw, 17px);
+  letter-spacing: 0.13em;
+  padding: 0.08em 0 0.08em 0.9em;
+  border-left: 1px solid currentColor;
+  vertical-align: 0.24em;
+}
+.memory-actions {
+  position: absolute;
+  bottom: max(7%, env(safe-area-inset-bottom));
+  width: 100%;
+  display: grid;
+  justify-items: center;
+}
+.memory-actions > button,
+#handResult {
+  background: #071929e8;
+  border-left: 3px solid var(--memory-color);
+  box-shadow: 0 10px 32px #0d20314d;
+  padding: 14px 28px;
+  font-size: clamp(15px, 1.22vw, 19px);
+}
+#memory button:not(.primary):hover {
+  color: var(--memory-color);
+}
+#memory kbd {
+  color: var(--memory-color);
+  border-color: currentColor;
+}
+#handMemory {
+  max-width: 88vw;
+  text-align: center;
+  line-height: 1.7;
+  letter-spacing: 0.06em;
+  padding: 0.7em 1.3em;
+  background: linear-gradient(90deg, transparent, #071929c7 12%, #071929c7 88%, transparent);
+  text-shadow: 0 1px 4px #081829;
+  font-size: clamp(14px, 1.3vw, 20px);
+}
+#handResult {
+  text-align: center;
+  max-width: 94vw;
+}
+#handResult > div {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3vw;
+  margin-top: 12px;
+}
+#handResult button {
+  font-size: clamp(13px, 1.1vw, 17px);
+  letter-spacing: 0.07em;
+}
+#handResult .primary {
+  padding: 0 16px;
+}
+#memory.erased:not([hidden]) + #subtitle {
+  border-color: #90f7ff;
+}
+#memory.erased:not([hidden]) + #subtitle strong {
+  color: #90f7ff;
+}
+@media (max-height: 540px), (max-width: 560px) {
+  .memory-actions {
+    bottom: max(4%, env(safe-area-inset-bottom));
+  }
+  .memory-actions > button,
+  #handResult {
+    padding: 7px 14px;
+  }
+  #handResult > div {
+    margin-top: 4px;
+  }
+  #handResult .primary {
+    padding: 0 10px;
+  }
+  #memory:not([hidden]) + #subtitle {
+    bottom: max(4%, env(safe-area-inset-bottom));
+    padding: 8px 16px;
+    line-height: 1.45;
+  }
+}
+@media (max-width: 560px) {
+  #handResult > div {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  #handResult .primary {
+    flex-basis: 100%;
+  }
+  .memory-actions {
+    bottom: max(10%, env(safe-area-inset-bottom));
+  }
+}

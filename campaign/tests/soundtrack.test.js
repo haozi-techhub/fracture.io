@@ -159,3 +159,49 @@ test('changing chapters clears pursuit cues and wind stays outside', () => {
   assert.ok(mixFor({ x: 10, wind: true }, false, '').wind > 0)
   assert.equal(mixFor({ x: 86 }, false, '').wind, 0)
 })
+
+test('a failed retake plays only the error cue when the previous route returns', () => {
+  const run = new Sector(3, {}, undefined, {
+    v: 2,
+    ch: 3,
+    cp: 4,
+    flags: { data: true, memory: true, sync: true },
+    kept: true,
+  })
+  const events = []
+  const cues = new Cues((id) => events.push(id))
+  cues.update(run, 0)
+  for (const steps of [185, 75]) {
+    for (let i = 0; i < 300; i++) {
+      run.step(1 / 60, { use: i === 0, right: i < steps })
+      cues.update(run, 0)
+    }
+  }
+  assert.ok(run.recorded && run.recovered)
+  assert.deepEqual(
+    events.filter((id) => ['crystal', 'error'].includes(id)),
+    ['crystal', 'error'],
+  )
+})
+
+test('a hand response has one contact or scan, then one shard cue', () => {
+  for (const kept of [true, false]) {
+    const run = new Sector(5, {}, undefined, {
+      v: 2,
+      ch: 5,
+      cp: 3,
+      flags: { curiosity: true, fear: true },
+      kept,
+    })
+    const events = []
+    const cues = new Cues((id) => events.push(id))
+    for (let i = 0; i < 600; i++) {
+      run.step(1 / 60, { right: i < 60, use: i === 240 })
+      cues.update(run, 0)
+    }
+    assert.deepEqual(
+      events.filter((id) => ['crystal', 'heart', 'scan', 'confirm'].includes(id)),
+      kept ? ['heart', 'crystal'] : ['scan', 'confirm', 'crystal'],
+    )
+  }
+})

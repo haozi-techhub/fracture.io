@@ -72,6 +72,8 @@ export function explorer(scene, echo = false) {
   }
   return {
     root,
+    // The chapter-five close-up poses the near sleeve on each side of the frame.
+    joints: { arms, body, head },
     pose(x, y, t, state = {}, reach = 0, dt = 1 / 60) {
       const { vx = 0, face = 1, ground = true, walk = 0, vy = 0, slide = 0, grip = 0, fx = 0 } = state
       const v = Math.min(1, Math.abs(vx) / 4)

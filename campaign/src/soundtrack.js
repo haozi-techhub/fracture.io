@@ -1,6 +1,6 @@
 // Read the same state as the HUD. Audio never advances a level or writes a game save.
 export const themes = ['ice', 'plant', 'echo', 'roof', 'light']
-const shards = new Set(['curiosity', 'fear', 'empathy', 'anger'])
+const shards = new Set(['curiosity', 'fear', 'anger'])
 const clamp = (x) => Math.max(0, Math.min(1, x))
 
 export function mixFor(run, home, popup) {
@@ -8,10 +8,8 @@ export function mixFor(run, home, popup) {
   const chasing = !!run.chasing
   const blocked = chasing && run.delay > 0
   const pressure =
-    chasing && !blocked && !run.waitForRun && run.mode !== 'dead'
-      ? clamp((8 - (run.x - run.hunter)) / 7)
-      : 0
-  const quiet = run.mode === 'dialog' || run.mode === 'panel' || popup === 'puzzle'
+    chasing && !blocked && !run.waitForRun && run.mode !== 'dead' ? clamp((8 - (run.x - run.hunter)) / 7) : 0
+  const quiet = run.mode === 'dialog' || run.mode === 'panel' || run.mode === 'hand' || popup === 'puzzle'
   let level = home ? 0.58 : 1
   if (chasing) level = blocked ? 0.42 : 0.84 + 0.32 * pressure
   if (run.mode === 'dead') level = 0.17
@@ -59,6 +57,8 @@ export class Cues {
       cue: r.cue,
       cable: r.flags?.cable,
       jam: r.flags?.jam,
+      reaching: r.mode === 'hand' && r.time >= 1.25,
+      response: r.hand?.response ?? -1,
     }
     this.last = s
     const play = this.play
@@ -69,9 +69,9 @@ export class Cues {
       return
     }
     if (prev.mode !== s.mode) {
+      if (prev.mode === 'hand' && r.flags.empathy) play('crystal', 0.39)
       if (s.mode === 'dead') play('fail', 0.55)
-      if ((s.mode === 'done' && prev.mode !== 'credits') || s.mode === 'credits')
-        play('crystal', 0.32, 0.86)
+      if ((s.mode === 'done' && prev.mode !== 'credits') || s.mode === 'credits') play('crystal', 0.32, 0.86)
       if (s.mode === 'mirror' || s.mode === 'end') play('scan', 0.24, 0.74)
       if (s.mode === 'panel') play('click', 0.43)
       if (s.mode === 'dialog' && prev.mode !== 'panel') {
@@ -80,6 +80,12 @@ export class Cues {
         else if (r.dialog === 'replay') play('scan', 0.21, 0.78)
         else play('click', 0.46)
       }
+    }
+    if (s.reaching && !prev.reaching) play('metal', 0.16, 0.78, 0.28)
+    if (s.response >= 0 && prev.response < 0 && !r.kept) play('scan', 0.3, 0.82)
+    if (s.response >= 1.4 && prev.response < 1.4) {
+      if (r.kept) play('heart', 0.74, 0.9)
+      else play('confirm', 0.24, 1.16)
     }
     if (s.mode !== 'play') return
     if (s.chasing && !prev.chasing) {
@@ -103,9 +109,9 @@ export class Cues {
     if (s.exposed && !prev.exposed) play('alert', 0.32, 1.12)
     if (s.scan && !prev.scan) play('scan', 0.17, 1.35)
     if (s.recording && !prev.recording) play('confirm', 0.27, 0.87)
-    if (s.echo && !prev.echo) play('crystal', 0.45)
+    if (s.echo && !prev.echo && !r.recovered) play('crystal', 0.45)
     if (s.powered) {
-      if (prev.recording && !s.recording && !s.recorded) play('error', 0.26)
+      if (prev.recording && !s.recording && (!s.recorded || r.recovered)) play('error', 0.26)
       s.powered.forEach((on, i) => {
         if (on && !prev.powered?.[i]) play('confirm', 0.27, i === 0 ? 0.96 : 1.25, i === 0 ? -0.3 : 0.3)
       })

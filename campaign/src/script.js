@@ -49,9 +49,16 @@ export const script = {
   ],
   curiosity: [...lines(5, 0), ...lines(5, 2)],
   fear: lines(5, 1),
-  empathy: lines(5, 4).slice(0, 2),
+  empathy: {
+    keep: ['ARIA', '那天，你想拉住我。'],
+    erase: ['系统', '已识别救援动作。共情记录已归档。'],
+  },
   anger: lines(5, 3),
   emotion: [lines(5, 4).at(-1), ['陈维', '我就在前面。']],
+  archived: [
+    ['系统', '四段记忆已拼合。情感模块未恢复。'],
+    ['陈维', '我就在前面。'],
+  ],
   chen: lines(5, 6),
   ...Object.fromEntries(Object.entries(endings).map(([id, e]) => [id, clean(e.dialogue)])),
 }

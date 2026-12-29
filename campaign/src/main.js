@@ -1,7 +1,7 @@
 import { CONFIG, LevelData } from 'fracture:original'
 import { Run, stageName, restore, beams, beamState, terminals } from '../../demo/src/run.js'
 import { world } from '../../demo/src/world.js'
-import { Sector, safeState } from './sector.js'
+import { Sector, safeState, offerTime } from './sector.js'
 import { theatre } from './theatre.js'
 import { letter, names, pitch, tones, levels } from './levels.js'
 import { script, endings } from './script.js'
@@ -90,6 +90,7 @@ const dialog = {
   ],
 }
 let practice = false,
+  walkToHand = false,
   puzzleKey
 const slot = 'fracture.campaign.v2'
 let saved = null,
@@ -118,12 +119,12 @@ let run,
   acc = 0
 const chapter = () => run.ch || 1
 const zone = () => run.zone || stageName(run.cp)
-const lines = () =>
-  run.ch
-    ? run.dialog === 'decision'
-      ? script[run.kept ? 'keep' : 'erase']
-      : script[run.dialog]
-    : dialog[run.dialog]
+function lines() {
+  if (!run.ch) return dialog[run.dialog]
+  if (run.dialog === 'decision') return script[run.kept ? 'keep' : 'erase']
+  if (run.dialog === 'emotion' && !run.kept) return script.archived
+  return script[run.dialog]
+}
 function load(ch, data, kept = true) {
   $('theatre').hidden = false
   try {
@@ -147,12 +148,13 @@ const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').mat
 const held = new Map(),
   pressed = new Set()
 function releaseAll() {
+  walkToHand = false
   held.clear()
   pressed.clear()
   document.querySelectorAll('.held').forEach((e) => e.classList.remove('held'))
 }
 function showHome() {
-  if (/^#(chapter=[1-5]|bridge)$/.test(location.hash))
+  if (/^#(chapter=[1-5]|bridge|hand(=erase|=choice)?)$/.test(location.hash))
     history.replaceState(null, '', location.href.split('#')[0])
   home = true
   practice = false
@@ -172,6 +174,32 @@ function start(data, ch = data?.ch || 1, free = false, kept = true) {
 function practiceBridge() {
   const cp = levels[3].bridge.checkpoint
   start({ v: 2, ch: 3, cp, kept: true, flags: { data: true, memory: true, sync: true } }, 3, true)
+}
+// Only the standalone shortcuts show the comparison menu. Starting on the
+// rooftop follows the normal story flow without touching the campaign save.
+function practiceHand(branch) {
+  const choice = branch === 'choice'
+  const state = choice
+    ? { ch: 4, cp: 6, flags: { radio: true, shadow: true } }
+    : { ch: 5, cp: 3, flags: { curiosity: true, fear: true } }
+  start({ v: 2, kept: branch !== 'erase', ...state }, state.ch, true)
+  if (!choice) {
+    run.handPractice = true
+    run.x = 42.25
+  }
+  const hash = branch ? '#hand=' + branch : '#hand'
+  if (location.hash !== hash) history.replaceState(null, '', hash)
+}
+$('walkToHand').onclick = () => {
+  walkToHand = true
+}
+$('swapHand').onclick = () => practiceHand(run.kept ? 'erase' : '')
+$('repeatHand').onclick = () => practiceHand(run.kept ? '' : 'erase')
+$('nextHand').onclick = () => {
+  run.handResult = false
+  run.releaseDirection = false
+  releaseAll()
+  document.activeElement?.blur()
 }
 function closePanel() {
   popup = ''
@@ -284,6 +312,7 @@ function panel(id) {
         '<b>0' + i + '</b><div>' + letter(i) + '<small>' + pitch[i] + '</small></div><span>›</span>'
     }
     add('试玩回声桥', practiceBridge).className = 'bridge-link'
+    add('试玩「那只手」', () => practiceHand('')).className = 'hand-link'
     add('返回标题', closePanel)
   } else if (help) {
     add('返回', () => (home ? closePanel() : panel('pause')))
@@ -293,6 +322,7 @@ function panel(id) {
     })
   } else if (pause) {
     add('继续', closePanel)
+    if (run.handPractice) add('从屋顶重选', () => practiceHand('choice'))
     add('操作说明', () => panel('help'))
     add('声音设置', openSound)
     add('返回标题', showHome)
@@ -347,6 +377,12 @@ const bindings = {
 }
 function press(id, k) {
   if (!k || home || popup) return
+  if (run.handResult) {
+    if (k === 'use') $('nextHand').click()
+    return
+  }
+  if (k === 'left') walkToHand = false
+  if (run.mode === 'hand' && k === 'jump' && run.hand.response >= 1) k = 'use'
   if ((k === 'use' || k === 'jump') && run.mode === 'dialog') {
     if (++run.line >= lines().length) run.finishDialog()
     return
@@ -398,6 +434,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (!bindings[e.code]) return
+  if (e.target.closest?.('#memory button') && (e.code === 'Space' || e.code === 'Enter')) return
   e.preventDefault()
   if (!e.repeat) press(e.code, bindings[e.code])
 })
@@ -407,7 +444,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) sound.pause(true)
   if (document.hidden && !popup && !home) panel('pause')
 })
-$('subtitle').onclick = () => {
+$('respond').onclick = $('subtitle').onclick = () => {
   press('tap', 'use')
   held.delete('tap')
 }
@@ -431,14 +468,19 @@ function puzzle() {
 }
 function advance() {
   const keys = new Set(held.values())
+  const inHand = run.mode === 'hand'
   run.step(1 / 60, {
     left: keys.has('left'),
-    right: keys.has('right'),
+    right: keys.has('right') || walkToHand,
     jump: pressed.has('jump'),
     use: pressed.has('use'),
     roll: pressed.has('roll'),
     scan: keys.has('scan') || pressed.has('scan'),
   })
+  if (inHand !== (run.mode === 'hand')) {
+    releaseAll()
+    if (inHand && run.handPractice && run.flags.empathy) run.handResult = true
+  }
   pressed.clear()
   if (run.mode === 'panel') puzzle()
   if (run.mode === 'done') {
@@ -496,6 +538,23 @@ function caption(name, line, foot) {
   $('subtitle').hidden = false
   html('subtitle', '<strong><small>' + foot + '</small>' + name + '</strong>' + line)
 }
+function memoryUI() {
+  const { hand, handResult, kept } = run
+  $('memory').classList.toggle('erased', !kept)
+  html('handBranch', kept ? '保留情感' : '删除情感')
+  const walking = walkToHand || run.vx > 0.2
+  $('handMemory').hidden = handResult || (hand ? run.time >= offerTime : !walking)
+  $('walkToHand').hidden = !!hand || handResult || walking
+  html('walkToHand', (touch ? '' : '按住 ' + key('D')) + '走近幽影　→')
+  $('respond').hidden = !hand || hand.requested || run.time < offerTime
+  html('respond', (touch ? '' : key('E')) + (kept ? '伸手回应' : '扫描这只手'))
+  $('handResult').hidden = !handResult
+  html('swapHand', kept ? '试试删除情感' : '试试保留情感')
+  if (hand?.response >= 1.55) {
+    const foot = touch ? '轻触继续 ›' : 'E / 点击继续 ›'
+    caption(...script.empathy[kept ? 'keep' : 'erase'], foot)
+  }
+}
 const indicators = Array.from({ length: levels[2].lamps.length }, () => {
   const el = document.createElement('b')
   $('cycles').append(el)
@@ -503,7 +562,12 @@ const indicators = Array.from({ length: levels[2].lamps.length }, () => {
 })
 function ui() {
   const { x, mode, time, flags: f } = run
-  const playing = !home && mode === 'play'
+  const memory = !!(
+    (run.approachingHand && (mode === 'hand' || (mode === 'play' && run.ground))) ||
+    run.handResult
+  )
+  const playing = !home && mode === 'play' && !memory
+  $('memory').hidden = !memory
   $('front').hidden = !home
   $('tools').hidden = !!popup || mode === 'end' || mode === 'mirror'
   $('pause').hidden = home
@@ -526,13 +590,20 @@ function ui() {
       replay ? '<span>● 回放</span>　CAM 02　/　玻璃走廊' : '<span>● REC</span>　CAM 09　/　37 天前',
     )
   $('failure').hidden = mode !== 'dead'
-  $('scanlines').hidden = !(replay || (playing && run.scan > 0) || (mode === 'end' && time > 1.5))
+  const recordingHand = run.hand?.response >= 0 && !run.kept && run.hand.response < 3.84
+  $('scanlines').hidden = !(
+    recordingHand ||
+    replay ||
+    (playing && run.scan > 0) ||
+    (mode === 'end' && time > 1.5)
+  )
   $('edge').style.opacity =
     playing && (run.exposed > 0 || run.sprint || (run.chasing && x - run.hunter < 3))
       ? 0.42 + 0.2 * Math.sin(worldTime * 5)
       : '0'
   $('subtitle').hidden = true
   if (home) return
+  if (memory) return memoryUI()
   if (mode === 'dialog') caption(...lines()[run.line], touch ? '轻触继续 ›' : 'E / 点击继续 ›')
   if (mode === 'credits')
     caption('结局 ' + run.ending + ' · ' + endings[run.ending].name, 'F R A C T U R E', '')
@@ -603,9 +674,9 @@ function frame(now) {
   last = now
   if (!popup) {
     worldTime += dt
-    if (!home) {
+    if (!home && !run.handResult) {
       acc += dt
-      while (acc >= 1 / 60 && !popup) {
+      while (acc >= 1 / 60 && !popup && !run.handResult) {
         advance()
         acc -= 1 / 60
       }
@@ -621,6 +692,7 @@ function frame(now) {
 }
 const direct = Number(location.hash.match(/^#chapter=([1-5])$/)?.[1])
 if (location.hash === '#bridge') practiceBridge()
+else if (/^#hand(=erase|=choice)?$/.test(location.hash)) practiceHand(location.hash.split('=')[1] || '')
 else if (direct) start(null, direct, true)
 else showHome()
 frame(performance.now())

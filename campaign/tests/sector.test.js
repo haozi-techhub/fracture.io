@@ -296,7 +296,20 @@ for (const keep of [true, false]) {
     use('fear')
     jump(31.54)
     jump(38.57)
-    use('empathy')
+    // Reaching the hand stops ARIA before the old pickup's centre.
+    for (let i = 0; i < 240 && r.mode === 'play'; i++) tick({ right: true, scan: true })
+    assert.equal(r.mode, 'hand')
+    assert.equal(r.goal.id, 'empathy')
+    const before = saves.at(-1)
+    assert.deepEqual(before, { v: 2, ch: 5, cp: 3, kept: keep, flags: { curiosity: true, fear: true } })
+    const count = saves.length
+    tick({}, 180)
+    tick({ use: true })
+    tick({}, 360)
+    assert.equal(r.mode, 'play')
+    assert.equal(r.goal.id, 'anger')
+    assert.equal(saves.length, count + 1)
+    assert.deepEqual(saves.at(-1), { ...before, flags: { ...before.flags, empathy: true } })
     jump(48.56)
     jump(56.46)
     use('anger')
@@ -368,6 +381,8 @@ test('reject damaged or contradictory saves', () => {
     { v: 2, ch: 8, cp: 0, kept: true },
     { v: 2, ch: 4, cp: 0, kept: false },
     { v: 2, ch: 5, cp: 7, kept: true, flags: {} },
+    { v: 2, ch: 5, cp: 4, kept: true, flags: { curiosity: true, fear: true } },
+    { v: 2, ch: 5, cp: 3, kept: false, flags: { curiosity: true, fear: true, anger: true } },
     { v: 2, ch: 2, cp: 0, kept: true, flags: { file: true } },
   ])
     assert.equal(safeState(d), null)

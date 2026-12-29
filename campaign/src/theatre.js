@@ -8,6 +8,7 @@ import { playback, chen } from './visions.js'
 import { scenery, ring } from './scenery.js'
 import { levels, floorAt } from './levels.js'
 import { echoBridge } from './echoBridge.js'
+import { memoryScene, handShot } from './handScene.js'
 
 const dark = '#142638',
   steel = '#456478',
@@ -111,8 +112,7 @@ function station(scene, ch, n) {
     cyl(root, n.id === 'sync' ? amber : cyan, 0, 0.07, 0.97, 1.18, 0.03, 1.18, 32)
     glow(root, n.id === 'sync' ? '#ff9145' : '#15e9ff', 0, 0.21, 1, 4, 1)
   } else if (ch === 5) {
-    const tint =
-      { curiosity: '#28f4ef', fear: '#6955ef', empathy: '#42c281', anger: '#ff684b' }[n.id] || '#ffd383'
+    const tint = { curiosity: '#28f4ef', fear: '#6955ef', anger: '#ff684b' }[n.id] || '#ffd383'
     cyl(root, '#b58242', 0, 0.24, 0, 0.62, 0.46, 0.37, 8)
     cyl(root, '!#fff6b2', 0, 0.48, 0, 0.38, 0.041)
     mesh(gem, new T.OctahedronGeometry(0.48), tint, 0, 0, 0, 0.7, 1.33, 0.7)
@@ -163,7 +163,8 @@ function stage(ch) {
   const background = scenery(scene, ch)
   const bridge = level.bridge ? echoBridge(scene, level) : null
   const floors = level.floors.map((s) => platform(scene, ch, s))
-  const signals = level.nodes.map((n) => station(scene, ch, n))
+  // The empathy shard is part of the encounter, including the approach from the floating platforms.
+  const signals = level.nodes.filter((n) => n.id !== 'empathy').map((n) => station(scene, ch, n))
   const lights = (level.lamps || []).map(([x]) =>
     lamp(group(scene, 0, level.floors.find((s) => s.a <= x && s.b >= x).y), x),
   )
@@ -179,6 +180,7 @@ function stage(ch) {
   const aria = explorer(scene),
     echo = explorer(scene, true)
   const halo = glow(echo.root, ch === 4 ? '#fc3815' : '#6cfbff', 0, 0.88, 0.44, 3.4, 3.5, 0.71)
+  const memory = ch === 5 ? memoryScene(scene, aria, echo) : null
   const glowLight = new T.PointLight(0xffcc8f, 2.7, 4)
   scene.add(glowLight)
   const shadow = mesh(
@@ -251,6 +253,7 @@ function stage(ch) {
         } else if (r.x >= 85.5 && !r.flags.decision) ghost(87.5, 0, { face: r.x < 87.5 ? -1 : 1 })
       }
       if (ch === 5) {
+        memory(r, t, dt, reduced)
         const meet = r.x > 96 && r.x < 112
         if (share || meet) aria.root.rotation.y = -0.52
         if (share) doctor(r.x + 3 - 1.85 * ease(p * 2), 0, t, ease(p * 2))
@@ -267,6 +270,7 @@ export function theatre(canvas) {
     v = new T.Vector3()
   let focus = 0,
     lastRun = null,
+    memoryMix = 0,
     lift = 0,
     dolly = 0
   function resize() {
@@ -309,13 +313,27 @@ export function theatre(canvas) {
       const height = wide * 0.58 + Math.max(0, r.y - wide * 4.1) * 0.46
       lift += (height - lift) * f
       dolly += (Number(close) - dolly) * f
+      const hand = (r.approachingHand && r.ground) || r.handResult
+      const blend = lastRun !== r || reduced ? 1 : 1 - Math.exp(-dt * 4.6)
+      memoryMix += (Number(!!hand) - memoryMix) * blend
       lastRun = r
       const extra = wide * clamp(20 / cam.aspect - 25, 0, 19) + pair * clamp(25 / cam.aspect - 25, 0, 35)
       const dist = clamp(24 / cam.aspect, 18.4, 25) + extra - dolly * (reduced ? 1.6 : 4.15)
       // Compensate for the longer sight line when a narrow screen needs both walkways.
       current.scene.fog.density = current.density * (25 / (25 + extra))
-      cam.position.set(focus, 4.6 + lift - 1.26 * dolly, dist)
-      cam.lookAt(focus, 2.42 + lift - 0.89 * dolly, 0)
+      let cx = focus,
+        cy = 2.42 + lift - 0.89 * dolly,
+        cz = dist,
+        tilt = 2.18 - 0.37 * dolly
+      if (memoryMix > 0.001) {
+        const shot = handShot(r, cam.aspect, reduced)
+        cx += (shot.x - cx) * memoryMix
+        cy += (shot.y - cy) * memoryMix
+        cz += (shot.z - cz) * memoryMix
+        tilt += (shot.tilt - tilt) * memoryMix
+      }
+      cam.position.set(cx, cy + tilt, cz)
+      cam.lookAt(cx, cy, 0)
       current.update(r, t, dt, cam.aspect, reduced)
       renderer.render(current.scene, cam)
     },

@@ -2,6 +2,10 @@ import { clamp, ease } from '../../demo/src/run.js'
 import { floorAt, levels, signal, endOptions, tapeSeconds, tapeFrames } from './levels.js'
 
 const dt60 = 1 / 60
+export const offerTime = 2.65
+export const handCenter = levels[5].nodes.find((n) => n.id === 'empathy').x
+export const handStart = levels[5].floors.find((s) => s.a <= handCenter && s.b >= handCenter).a
+export const handStop = handCenter - 0.84
 // One hex digit per tick. Only the four movement controls affect the upper rail.
 function packMove({ left, right, jump, roll }) {
   return ((left ? 1 : 0) | (right ? 2 : 0) | (jump ? 4 : 0) | (roll ? 8 : 0)).toString(16)
@@ -59,9 +63,9 @@ export class Sector {
     }
     this.save = save
   }
-  reset() {
-    // Keep the live pose data in memory for retries. Saves only carry the controls.
-    const retry = this.bridge && this.recorded
+  reset(startRecording = false) {
+    // While the new take is in progress, keep the last good take untouched in memory.
+    const retry = this.bridge && !startRecording && this.confirmedRoute
     this.mode = 'play'
     const [x, , y = 0] = this.level.checks[this.cp]
     this.x = x
@@ -84,11 +88,12 @@ export class Sector {
     this.cue = ''
     this.deadReason = ''
     this.falling = {}
-    if (!retry) {
-      this.tape = []
-      this.hits = []
-      this.route = ''
-    }
+    this.floor = null
+    this.departure = null
+    this.recovered = false
+    this.tape = retry ? retry.tape : []
+    this.hits = retry ? retry.hits : []
+    this.route = retry ? retry.route : ''
     this.recorded = !!retry
     this.echo = retry ? this.tape[0] : null
     this.power = [0, 0]
@@ -99,6 +104,7 @@ export class Sector {
     this.dialog = ''
     this.line = 0
     this.ending = ''
+    this.hand = null
   }
   saveGame() {
     const data = { v: 2, ch: this.ch, cp: this.cp, flags: { ...this.flags }, kept: this.kept }
@@ -133,6 +139,32 @@ export class Sector {
   }
   get near() {
     return this.available.find((n) => Math.abs(n.x - this.x) <= 1.65 && Math.abs(n.y - this.y) < 1.16)
+  }
+  get approachingHand() {
+    return this.ch === 5 && this.x >= handStart && this.goal.id === 'empathy'
+  }
+  offerHand(requested) {
+    this.hand = { from: this.x, requested, response: -1 }
+    this.mode = 'hand'
+    this.time = this.vx = this.scan = this.slide = this.fx = this.flash = 0
+    this.face = 1
+  }
+  updateHand(dt, input) {
+    const h = this.hand
+    // An early press can request the response, but never cut off the ghost's own step.
+    this.x = h.from + (handStop - h.from) * ease(this.time / 0.5)
+    if (h.response < 0) {
+      if (input.use) h.requested = true
+      if (h.requested && this.time >= offerTime) h.response = 0
+      return
+    }
+    h.response += dt
+    if (h.response >= 5.5 || (input.use && h.response >= 1)) {
+      this.hand = null
+      this.releaseDirection = !!(input.right || input.left)
+      this.complete('empathy')
+      this.hint('已拾取共情　·　3 / 4')
+    }
   }
   get chasing() {
     return this.ch === 4 && this.flags.radio && this.x < 85.5 && !this.flags.shadow
@@ -170,6 +202,8 @@ export class Sector {
   }
   checkpoint(i) {
     if (this.bridge && i > this.cp) {
+      this.confirmedRoute = null
+      this.recovered = false
       this.echo = null
       this.tape = []
       this.hits = []
@@ -218,6 +252,10 @@ export class Sector {
     this.complete(this.dialog)
   }
   interact(n) {
+    if (n.id === 'empathy') {
+      if (this.mode === 'play' && this.approachingHand && this.ground && this.near === n) this.offerHand(true)
+      return
+    }
     if (n.type === 'delay') {
       this.delay += 2.1
       this.complete(n.id)
@@ -235,8 +273,7 @@ export class Sector {
       const { checkpoint, lane } = this.level.bridge
       if (this.cp < checkpoint) this.checkpoint(checkpoint)
       // Normalize the start so the same controls produce the same route on Continue.
-      this.recorded = false
-      this.reset()
+      this.reset(true)
       this.y = lane.y
       this.recording = tapeSeconds
       return
@@ -284,12 +321,16 @@ export class Sector {
       this.recording = (tapeFrames - this.tape.length) * dt60
       if (!this.recording) {
         const missed = this.hits.length + 1
-        this.recorded = this.hits.length === this.bridge.pads.length
+        const success = this.hits.length === this.bridge.pads.length
+        if (success) this.confirmedRoute = { tape: this.tape, hits: this.hits, route: this.route }
         this.reset()
         this.releaseDirection = !!(input.left || input.right)
-        if (this.recorded) {
+        if (success) {
           this.saveGame()
           this.flash = 1.9
+        } else if (this.recorded) {
+          this.recovered = true
+          this.hint('漏踩了 0' + missed + '，已恢复上次路线', 3)
         } else this.hint('漏踩了 0' + missed + '。重新录制，沿上层向右跑。', 4)
       }
       return
@@ -298,6 +339,16 @@ export class Sector {
       this.echo = this.tape[this.playback++ % this.tape.length]
       this.powerBridge(this.echo)
     }
+  }
+  bridgeFall() {
+    const d = this.departure
+    const prefix = '路线已保留。'
+    if (!d) return prefix + '跟着残影再试一次。'
+    if (d.expired && !d.jumped) return prefix + '桥面已熄灭，金色光条耗尽前起跳。'
+    if (!d.forward) return prefix + '跟着残影向右跳。'
+    if (d.pad === 1) return prefix + '最后一跳，从 02 右侧白箭头跳向对岸。'
+    if (d.pad === 0) return prefix + (d.dark ? '等 02 亮起，从 01 右侧起跳。' : '从 01 右侧白箭头跳向 02。')
+    return prefix + (d.dark ? '等 01 亮起，再从岸边起跳。' : '跑到岸边，起跳到 01。')
   }
   chase(dt) {
     if (!this.chasing) return
@@ -316,6 +367,10 @@ export class Sector {
   }
   step(dt, input = {}) {
     this.time += dt
+    if (this.mode === 'hand') {
+      this.updateHand(dt, input)
+      return
+    }
     if (this.mode === 'dead') {
       if (this.time >= 1.32) {
         this.reset()
@@ -347,7 +402,21 @@ export class Sector {
     this.chase(dt)
     if (this.mode !== 'play') return
     if (!input.left && !input.right) this.releaseDirection = false
+    const support = this.bridge && this.recorded && this.ground && this.level.floors[this.floor]
     this.move(dt, this.releaseDirection ? {} : input)
+    // The character can drift past the next platform before the fall is registered.
+    // Remember the launch surface, including power on the exact frame of departure.
+    if (support && !this.ground) {
+      const pad = support.pad
+      this.departure = {
+        pad,
+        expired: pad != null && !this.power[pad],
+        dark: pad !== 1 && !this.power[pad === 0 ? 1 : 0],
+        forward: this.vx >= 0 && support.a < this.bridge.lane.b,
+        jumped: this.jumps > 0,
+      }
+    } else if (this.ground) this.departure = null
+    else if (this.departure && this.jumps) this.departure.jumped = true
     for (const b of this.lights) {
       if (b.active && !this.slide && Math.abs(this.x - b.pos) < 0.63) {
         this.die('触碰警戒光束。按 Q 看倒计时，或在光束前滑铲。')
@@ -358,6 +427,8 @@ export class Sector {
       const { checks, bridge } = this.level
       for (let i = this.cp + 1; i < checks.length && this.x >= checks[i][0]; i++)
         if (this.goal.x > checks[i][0] || (i === bridge?.checkpoint && this.needsBridge)) this.checkpoint(i)
+      if (this.approachingHand && (this.x >= handStop || (this.near && Math.abs(this.vx) < 0.15)))
+        this.offerHand(!!input.use)
     }
   }
   move(dt, input) {
@@ -389,7 +460,8 @@ export class Sector {
     )
       this.slide = 0
     const speed = this.chasing ? 5.12 : this.kept ? 4.36 : 4.96
-    const target = this.slide ? 7.5 * this.face : dir * speed
+    const approach = this.approachingHand && this.ground && !input.jump && dir > 0
+    const target = this.slide ? 7.5 * this.face : dir * speed * (approach ? 0.44 : 1)
     this.vx += (target - this.vx) * Math.min(1, dt * (this.slide ? 36 : this.ground ? 18 : 10))
     if (this.pulse && !this.ground) this.vx += dt * 10
     this.buffer = input.jump ? this.config.PLAYER_JUMP_BUFFER_TIME / 60 : this.buffer - dt
@@ -404,7 +476,7 @@ export class Sector {
     this.x = clamp(
       this.x + this.vx * dt,
       lane ? lane.a + 0.4 : this.cp ? this.level.checks[this.cp][0] - 2.2 : -1,
-      lane ? lane.b - 0.5 : this.goal.x + 1.18,
+      lane ? lane.b - 0.5 : this.approachingHand ? handStop : this.goal.x + 1.18,
     )
     for (const x of this.level.shutters || []) {
       if (this.x > x - 0.59 && this.x < x + 0.8) {
@@ -446,11 +518,9 @@ export class Sector {
     }
     if (this.ground) this.walk += Math.abs(this.vx) * dt * 3.65
     if (this.y < -3.7) {
-      if (this.bridge) this.die('路线已保留。等残影点亮第一段桥面再起跳。')
+      if (this.bridge) this.die(this.bridgeFall())
       else
-        this.die(
-          this.ch === 3 ? '数据层失去连接，按住 Q 固定浮台再起跳。' : '坠入裂缝，可以在空中再次跳跃。',
-        )
+        this.die(this.ch === 3 ? '数据层失去连接，按住 Q 固定浮台再起跳。' : '坠入裂缝，可以在空中再次跳跃。')
     }
   }
 }
