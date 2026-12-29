@@ -5,12 +5,14 @@ export const pitch = [
   '',
   '穿过碎冰，查明失联信号的来源。',
   '在巡逻光束中恢复地下实验室的供电。',
-  '让五秒前的自己替你留在另一端。',
+  '在回声桥录下五秒脚步，和自己的残影一起过桥。',
   '抢在幽影之前抵达屋顶，决定情感模块的去留。',
   '穿过四座记忆回廊，决定 ARIA 的未来。',
 ]
 export const names = ['', 'ARRIVAL', 'DESCENT', 'FRACTURE', 'PURSUIT', 'CHOICE']
 export const tones = ['', '#ff713f', '#ff6b43', '#4de8e0', '#c1b7ff', '#f8c772']
+export const tapeSeconds = 5
+export const tapeFrames = tapeSeconds * 60
 export const levels = {
   2: {
     floors: [
@@ -55,16 +57,22 @@ export const levels = {
     info: '备用电源只能维持一次下行。找到陈维日志上的日期，进入配电台。',
   },
   3: {
+    bridge: {
+      checkpoint: 4,
+      lane: { a: 73, b: 92.4, y: 4.1, z: -3, kind: 'rail', id: 'rail' },
+      pads: [79.4, 86.5],
+      radius: 1.2,
+      hold: 2.8,
+    },
     floors: [
       [-7, 12],
       [14.4, 18, 0.8, 'blink'],
       [20.4, 24, 1.25, 'blink'],
       [26.5, 38],
       [40.3, 44, 0.55, 'blink'],
-      [46.2, 70],
-      [72.6, 76.5, 0.6, 'blink'],
-      [79, 84, 1.25],
-      [86.4, 91, 0.4, 'blink'],
+      [46.2, 76.8],
+      [78.8, 83.8, 0.45, 'echo', 0],
+      [85.8, 91, 0.8, 'echo', 1],
       [93, 112],
     ],
     checks: [
@@ -72,14 +80,15 @@ export const levels = {
       [10, '失真区'],
       [29, '记忆索引'],
       [49, '双重认证'],
-      [68, '投影通道'],
-      [95, '前代档案'],
+      [74.4, '回声桥'],
+      [93.8, '前代档案'],
     ],
     nodes: [
       [7, '接入数据终端', 'data', 'talk'],
       [33, '拼接四段记忆', 'memory', 'memory'],
-      [52, '录制五秒动作', 'record', 'record'],
+      [52, '留下残影', 'imprint', 'imprint'],
       [63, '同步两块踏板', 'sync', 'sync'],
+      [74.4, '录制五秒脚步', 'route', 'record'],
       [97, '查看前代档案', 'archive', 'talk'],
       [106, '回放冰层下的便签', 'replay', 'exit'],
     ],
@@ -163,14 +172,15 @@ export const levels = {
   },
 }
 for (const [n, level] of Object.entries(levels)) {
-  level.floors = level.floors.map(([a, b, y = 0, kind = 'stable'], id) => ({ a, b, y, kind, id }))
+  level.floors = level.floors.map(([a, b, y = 0, kind = 'stable', pad], id) => ({ a, b, y, kind, id, pad }))
   level.nodes = level.nodes.map(([x, name, id, type, y = 0]) => ({
     x,
     name,
     id,
     type,
     y,
-    optional: ['archive', 'delay', 'record'].includes(type),
+    // The two echo prompts use the current echo and checkpoint, not permanent story flags.
+    optional: ['archive', 'delay', 'imprint', 'record'].includes(type),
   }))
   level.size = level.nodes.at(-1).x
 }
@@ -182,6 +192,15 @@ export function signal([x, shift], t, off, rate = 1) {
 }
 export const endOptions = (kept) => (kept ? ['A', 'B', 'C'] : ['A', 'B'])
 export const floorAt = (s, r) => {
+  if (s.kind === 'echo') {
+    const remaining = r.power[s.pad]
+    const complete = r.cp > r.level.bridge.checkpoint
+    return {
+      y: s.y,
+      present: complete || remaining > 0,
+      warn: !complete && remaining > 0 && remaining < 0.7,
+    }
+  }
   const age = r.t - r.falling[s.id]
   const angle = (r.t + s.id * 0.71) % 4.6
   const phased = s.kind === 'blink' && r.scan <= 0

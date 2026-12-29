@@ -7,6 +7,7 @@ import { clamp, ease } from '../../demo/src/run.js'
 import { playback, chen } from './visions.js'
 import { scenery, ring } from './scenery.js'
 import { levels, floorAt } from './levels.js'
+import { echoBridge } from './echoBridge.js'
 
 const dark = '#142638',
   steel = '#456478',
@@ -54,7 +55,15 @@ function platform(scene, ch, s) {
       box(body, '!#808cff', m, -0.35, z, w, 0.038, 0.037)
       box(warn, '!#ff6464', m, -0.12, z, w, 0.24, 0.06)
     }
-    if (kind === 'blink') {
+    if (kind === 'echo') {
+      box(body, '!#236087', m, 0, 0, w, 0.014, 3)
+      for (let x = a + 0.34; x < b - 0.3; x += 0.48) box(body, '!#3c90ac', x, 0.011, 0, 0.017, 0.012, 2.95)
+      for (const side of [-1, 1]) {
+        box(body, cyan, m, 0.016, side * 1.34, w, 0.018, 0.046)
+        box(body, '!#e3faff', b - 0.57, 0.026, side * 0.29, 0.085, 0.025, 0.69).rotation.y = -side * 0.63
+      }
+      box(body, '#0b1d32', m, -0.19, 1.56, w, 0.19, 0.04)
+    } else if (kind === 'blink') {
       glow(body, '#20efff', m, -0.18, 1.7, w * 1.6, 0.8)
       box(scene, '!#4d56ab', m, s.y - 0.1, 0, w, 0.03, 0.03)
     } else
@@ -96,7 +105,7 @@ function platform(scene, ch, s) {
 function station(scene, ch, n) {
   const root = group(scene, n.x, n.y, -0.97)
   const gem = group(root, 0, 1.34)
-  const plate = n.id === 'sync' || n.id === 'record'
+  const plate = n.type === 'imprint' || n.type === 'sync' || n.type === 'record'
   if (plate) {
     cyl(root, dark, 0, 0.016, 0.97, 1.28, 0.09, 1.28, 32)
     cyl(root, n.id === 'sync' ? amber : cyan, 0, 0.07, 0.97, 1.18, 0.03, 1.18, 32)
@@ -152,6 +161,7 @@ function stage(ch) {
   front.position.set(5, 7, 5)
   scene.add(front)
   const background = scenery(scene, ch)
+  const bridge = level.bridge ? echoBridge(scene, level) : null
   const floors = level.floors.map((s) => platform(scene, ch, s))
   const signals = level.nodes.map((n) => station(scene, ch, n))
   const lights = (level.lamps || []).map(([x]) =>
@@ -185,10 +195,12 @@ function stage(ch) {
   shadow.rotation.x = -Math.PI / 2
   return {
     scene,
+    density,
     update(r, t, dt, aspect, reduced) {
       const finish = r.mode === 'credits' || (r.mode === 'done' && r.ending)
       const p = finish ? ease(r.time / 5) : 0
       background(r, t, aspect, reduced)
+      bridge?.(r, t, reduced)
       floors.forEach((f) => f(r, t, reduced))
       signals.forEach((f) => f(r, t))
       const beams = r.lights
@@ -205,21 +217,30 @@ function stage(ch) {
       )
       aria.root.visible = !(finish && r.ending === 'A' && p > 0.42)
       if (escape) aria.root.position.z = -p * 5
-      glowLight.position.set(r.x + 0.44, r.y + 1.83, 0.76)
+      const depth = r.onRail ? level.bridge.lane.z : 0
+      if (r.onRail) aria.root.position.z = depth
+      glowLight.position.set(r.x + 0.44, r.y + 1.83, depth + 0.76)
       shadow.visible = r.ground && !finish
-      shadow.position.set(r.x, r.y + 0.091, 0.04)
+      shadow.position.set(r.x, r.y + 0.091, depth + 0.04)
       echo.root.visible = false
       function ghost(x, y, state, reach) {
         echo.root.visible = true
         echo.pose(x, y, t, state, reach, dt)
         echo.root.position.z = -0.37
       }
-      if (r.echo) ghost(r.echo.x, r.echo.y, r.echo)
+      if (r.echo) {
+        ghost(r.echo.x, r.echo.y, r.echo)
+        if (r.bridge) echo.root.position.z = level.bridge.lane.z
+        else if (Math.abs(r.x - r.echo.x) < 1.25) {
+          // Offset only the visible double while the two silhouettes overlap.
+          echo.root.position.x -= 0.83 * ease(1 - Math.abs(r.x - r.echo.x) / 1.25)
+        }
+      }
       if (ch === 4) {
         if (r.chasing || (r.dialog === 'radio' && r.mode === 'dialog')) {
           const x = r.chasing ? r.hunter : r.x - 5
           const sample = r.trail.find((s) => s.x >= x)
-          ghost(x, sample?.y || 0, { vx: r.delay > 0 ? 0 : 5, walk: t * 17 })
+          ghost(x, sample?.y || 0, { vx: r.delay > 0 || r.waitForRun ? 0 : 5, walk: t * 17 })
           if (r.chasing && r.shortcut) {
             const [a, b] = r.shortcut
             const ramp = ease(Math.min(x - a, b - x) / 1.6) * ease((r.x - x - 0.62) / 1.5)
@@ -273,14 +294,26 @@ export function theatre(canvas) {
       }
       if (!scenes.has(r.ch)) scenes.set(r.ch, stage(r.ch))
       const current = scenes.get(r.ch)
-      const close = ['dialog', 'credits'].includes(r.mode)
-      const target = r.x + (r.chasing ? 0 : Math.min(2.55, cam.aspect * 1.48)) * (close ? 0.32 : 1)
+      const close = r.mode === 'credits' || (r.mode === 'dialog' && r.dialog !== 'sync')
+      // Keep the two plates and both characters in the same shot through authentication.
+      const pair = r.ch === 3 ? ease((r.x - 46) / 6) * ease((72 - r.x) / 8) : 0
+      const wide = r.ch === 3 && r.flags.sync ? ease((r.x - 67) / 7) * ease((97 - r.x) / 5) : 0
+      const lead = r.x + (r.chasing ? 0 : Math.min(2.55, cam.aspect * 1.48)) * (close ? 0.32 : 1)
+      const room = Math.max(1, cam.aspect * 6.2 - 2.3)
+      // On portrait screens keep the next landing visible even past the midpoint.
+      const bridgeFocus = cam.aspect < 1 ? r.x + 2.2 : clamp(83, r.x - room, r.x + room)
+      const lessonFocus = lead + pair * (57.5 - lead)
+      const target = lessonFocus + wide * (bridgeFocus - lessonFocus)
       const f = lastRun !== r || Math.abs(focus - target) > 6 || reduced ? 1 : 1 - Math.exp(-dt * 7.6)
       focus += (target - focus) * f
-      lift += (Math.max(0, r.y) * 0.46 - lift) * f
+      const height = wide * 0.58 + Math.max(0, r.y - wide * 4.1) * 0.46
+      lift += (height - lift) * f
       dolly += (Number(close) - dolly) * f
       lastRun = r
-      const dist = clamp(24 / cam.aspect, 18.4, 25) - dolly * (reduced ? 1.6 : 4.15)
+      const extra = wide * clamp(20 / cam.aspect - 25, 0, 19) + pair * clamp(25 / cam.aspect - 25, 0, 35)
+      const dist = clamp(24 / cam.aspect, 18.4, 25) + extra - dolly * (reduced ? 1.6 : 4.15)
+      // Compensate for the longer sight line when a narrow screen needs both walkways.
+      current.scene.fog.density = current.density * (25 / (25 + extra))
       cam.position.set(focus, 4.6 + lift - 1.26 * dolly, dist)
       cam.lookAt(focus, 2.42 + lift - 0.89 * dolly, 0)
       current.update(r, t, dt, cam.aspect, reduced)

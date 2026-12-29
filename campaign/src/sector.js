@@ -1,7 +1,15 @@
 import { clamp, ease } from '../../demo/src/run.js'
-import { floorAt, levels, signal, endOptions } from './levels.js'
+import { floorAt, levels, signal, endOptions, tapeSeconds, tapeFrames } from './levels.js'
 
 const dt60 = 1 / 60
+// One hex digit per tick. Only the four movement controls affect the upper rail.
+function packMove({ left, right, jump, roll }) {
+  return ((left ? 1 : 0) | (right ? 2 : 0) | (jump ? 4 : 0) | (roll ? 8 : 0)).toString(16)
+}
+function unpackMove(code) {
+  const bits = parseInt(code, 16)
+  return { left: bits & 1, right: bits & 2, jump: bits & 4, roll: bits & 8 }
+}
 export function safeState(data) {
   if (!data || data.v !== 2 || !Number.isInteger(data.ch) || data.ch < 2 || data.ch > 5) return null
   const { ch, cp, kept } = data,
@@ -9,7 +17,7 @@ export function safeState(data) {
   if (!Number.isInteger(cp) || !level.checks[cp] || typeof kept !== 'boolean') return null
   const flags = {}
   for (const n of level.nodes) {
-    if (n.type === 'record' || n.type === 'exit' || n.type === 'ending') continue
+    if (['imprint', 'record', 'exit', 'ending'].includes(n.type)) continue
     if (data.flags?.[n.id] === true) flags[n.id] = true
     if (!n.optional && n.x + 1.3 < level.checks[cp][0] && !flags[n.id]) return null
   }
@@ -19,14 +27,23 @@ export function safeState(data) {
     if (!flags[n.id]) missing = true
   }
   if (ch === 4 && !flags.decision && !kept) return null
-  return { v: 2, ch, cp, flags, kept }
+  const state = { v: 2, ch, cp, flags, kept }
+  const route = data.route
+  if (
+    cp === level.bridge?.checkpoint &&
+    typeof route === 'string' &&
+    route.length === tapeFrames &&
+    /^[0-9a-f]+$/.test(route)
+  )
+    state.route = route
+  return state
 }
 
 export class Sector {
   constructor(ch, config, save = () => {}, data = null, kept = true) {
     const state = ch === data?.ch ? safeState(data) : null
     this.config = config
-    this.save = save
+    this.save = () => {}
     this.ch = ch
     this.level = levels[ch]
     this.kept = state?.kept ?? kept
@@ -34,8 +51,17 @@ export class Sector {
     this.flags = state?.flags ?? {}
     this.t = this.deaths = this.tries = 0
     this.reset()
+    if (state?.route) {
+      // Replay the inputs with the real switch and physics checks before enabling disk writes.
+      this.interact(this.near)
+      for (const code of state.route) this.step(dt60, unpackMove(code))
+      this.reset()
+    }
+    this.save = save
   }
   reset() {
+    // Keep the live pose data in memory for retries. Saves only carry the controls.
+    const retry = this.bridge && this.recorded
     this.mode = 'play'
     const [x, , y = 0] = this.level.checks[this.cp]
     this.x = x
@@ -58,25 +84,52 @@ export class Sector {
     this.cue = ''
     this.deadReason = ''
     this.falling = {}
-    this.tape = []
-    this.echo = null
-    this.recorded = false
+    if (!retry) {
+      this.tape = []
+      this.hits = []
+      this.route = ''
+    }
+    this.recorded = !!retry
+    this.echo = retry ? this.tape[0] : null
+    this.power = [0, 0]
+    this.releaseDirection = false
     this.hunter = x - 7
+    this.waitForRun = !!this.chasing
     this.trail = []
     this.dialog = ''
     this.line = 0
     this.ending = ''
   }
   saveGame() {
-    this.save({ v: 2, ch: this.ch, cp: this.cp, flags: { ...this.flags }, kept: this.kept })
+    const data = { v: 2, ch: this.ch, cp: this.cp, flags: { ...this.flags }, kept: this.kept }
+    if (this.bridge && this.recorded) data.route = this.route
+    this.save(data)
   }
   get goal() {
-    return this.level.nodes.find((a) => !a.optional && !this.flags[a.id])
+    return this.level.nodes.find((n) => {
+      if (n.id === 'imprint') return !this.flags.sync && !this.echo
+      if (n.id === 'route') return this.needsBridge && !this.recorded
+      return !n.optional && !this.flags[n.id]
+    })
+  }
+  get bridge() {
+    const b = this.level.bridge
+    return b && this.cp === b.checkpoint ? b : null
+  }
+  get onRail() {
+    return !!this.bridge && this.recording > 0
+  }
+  get needsBridge() {
+    return this.ch === 3 && this.flags.sync && this.cp <= this.level.bridge.checkpoint
   }
   get available() {
-    return this.level.nodes.filter(
-      (n) => !this.flags[n.id] && n.x <= this.goal.x && !(n.id === 'record' && this.flags.sync),
-    )
+    const goal = this.goal
+    if (this.needsBridge) return this.level.nodes.filter((n) => n.id === 'route')
+    return this.level.nodes.filter((n) => {
+      if (n.id === 'imprint') return n === goal
+      if (n.id === 'route') return false
+      return !this.flags[n.id] && n.x <= goal.x
+    })
   }
   get near() {
     return this.available.find((n) => Math.abs(n.x - this.x) <= 1.65 && Math.abs(n.y - this.y) < 1.16)
@@ -116,6 +169,15 @@ export class Sector {
     this.time = 0
   }
   checkpoint(i) {
+    if (this.bridge && i > this.cp) {
+      this.echo = null
+      this.tape = []
+      this.hits = []
+      this.route = ''
+      this.power.fill(0)
+      this.recorded = false
+      this.hint('ARIA　那天在玻璃另一边，替我开门的也是残影吗？', 3.6)
+    }
     this.cp = i
     this.tries = 0
     this.flash = 1.9
@@ -134,14 +196,14 @@ export class Sector {
       this.trail = []
     }
     if (id === 'shadow') this.hint('幽影已停止追击。前方的选择会改变结局。', 4)
-    if (id === 'sync') {
-      this.echo = null
-      this.tape = []
-      this.recorded = false
-    }
+    if (id === 'sync') this.echo = null
     this.saveGame()
   }
   say(id) {
+    if (id === 'archive') {
+      this.cue = ''
+      this.noteTime = this.flash = 0
+    }
     this.dialog = id
     this.mode = 'dialog'
     this.line = 0
@@ -163,17 +225,24 @@ export class Sector {
       return
     }
     this.vx = this.slide = 0
-    if (n.type === 'record') {
-      if (this.recording > 0) return
-      this.echo = null
-      this.recorded = false
-      this.tape = []
-      this.recording = 5
-      this.hint('站在左侧蓝色踏板上，等待残影出现。', 5)
+    if (n.type === 'imprint') {
+      this.scan = 0
+      this.echo = { x: n.x, y: n.y, ground: true, face: 1 }
       return
     }
-    if (n.type === 'sync' && (!this.recorded || Math.abs(this.echo.x - 52) > 1.65 || !this.echo.ground)) {
-      this.hint('左侧踏板未压住。回到蓝色踏板录制静止的自己。', 4)
+    if (n.type === 'record') {
+      if (this.recording > 0) return
+      const { checkpoint, lane } = this.level.bridge
+      if (this.cp < checkpoint) this.checkpoint(checkpoint)
+      // Normalize the start so the same controls produce the same route on Continue.
+      this.recorded = false
+      this.reset()
+      this.y = lane.y
+      this.recording = tapeSeconds
+      return
+    }
+    if (n.type === 'sync' && !this.echo) {
+      this.hint('先在左侧蓝色踏板上留下残影。', 3)
       return
     }
     if (['talk', 'archive', 'exit', 'sync', 'feeling'].includes(n.type)) this.say(n.id)
@@ -196,18 +265,39 @@ export class Sector {
     }
     this.say(this.goal.id)
   }
-  updateTape() {
+  powerBridge(frame) {
+    const { pads, radius, hold } = this.bridge
+    for (let i = 0; i < pads.length; i++) {
+      const pressed = frame.ground && Math.abs(frame.x - pads[i]) <= radius
+      if (pressed && this.onRail && i === this.hits.length) this.hits.push(this.tape.length - 1)
+      const drain = this.tries >= 2 && this.recorded ? dt60 * 0.8 : dt60
+      this.power[i] = pressed ? hold : Math.max(0, this.power[i] - drain)
+    }
+  }
+  updateTape(input) {
     if (this.recording > 0) {
       const { x, y, face, vx, vy, ground, walk, slide } = this
-      this.tape.push({ x, y, face, vx, vy, ground, walk, slide })
-      this.recording = Math.max(0, 5 - this.tape.length * dt60)
+      const frame = { x, y, face, vx, vy, ground, walk, slide }
+      this.route += packMove(input)
+      this.tape.push(frame)
+      this.powerBridge(frame)
+      this.recording = (tapeFrames - this.tape.length) * dt60
       if (!this.recording) {
-        this.recorded = true
-        this.playback = 0
-        this.hint('蓝色残影正在循环。现在去右侧踏板同步。', 4)
+        const missed = this.hits.length + 1
+        this.recorded = this.hits.length === this.bridge.pads.length
+        this.reset()
+        this.releaseDirection = !!(input.left || input.right)
+        if (this.recorded) {
+          this.saveGame()
+          this.flash = 1.9
+        } else this.hint('漏踩了 0' + missed + '。重新录制，沿上层向右跑。', 4)
       }
+      return
     }
-    if (this.recorded) this.echo = this.tape[this.playback++ % this.tape.length]
+    if (this.recorded) {
+      this.echo = this.tape[this.playback++ % this.tape.length]
+      this.powerBridge(this.echo)
+    }
   }
   chase(dt) {
     if (!this.chasing) return
@@ -227,7 +317,10 @@ export class Sector {
   step(dt, input = {}) {
     this.time += dt
     if (this.mode === 'dead') {
-      if (this.time >= 1.32) this.reset()
+      if (this.time >= 1.32) {
+        this.reset()
+        this.releaseDirection = !!this.bridge && !!(input.left || input.right)
+      }
       return
     }
     if (this.mode === 'credits') {
@@ -235,6 +328,10 @@ export class Sector {
       return
     }
     if (this.mode !== 'play') return
+    if (this.waitForRun) {
+      if (!input.left && !input.right) return
+      this.waitForRun = false
+    }
     this.t += dt
     this.beamClock += dt * (this.tries >= 2 ? 0.8 : 1)
     this.flash -= dt
@@ -244,22 +341,23 @@ export class Sector {
       this.interact(this.near)
       if (this.mode !== 'play') return
     }
-    this.scan = input.scan && this.ch !== 4 ? 3.25 : Math.max(0, this.scan - dt)
+    this.scan = this.bridge ? 0 : input.scan && this.ch !== 4 ? 3.25 : Math.max(0, this.scan - dt)
     this.fx = Math.max(0, this.fx - 2 * dt)
-    this.updateTape()
+    this.updateTape(input)
     this.chase(dt)
     if (this.mode !== 'play') return
-    this.move(dt, input)
+    if (!input.left && !input.right) this.releaseDirection = false
+    this.move(dt, this.releaseDirection ? {} : input)
     for (const b of this.lights) {
       if (b.active && !this.slide && Math.abs(this.x - b.pos) < 0.63) {
         this.die('触碰警戒光束。按 Q 看倒计时，或在光束前滑铲。')
         return
       }
     }
-    if (this.ground) {
-      const checks = this.level.checks
-      for (let i = this.cp + 1; i < checks.length; i++)
-        if (this.x >= checks[i][0] && this.goal.x > checks[i][0]) this.checkpoint(i)
+    if (this.ground && !this.onRail) {
+      const { checks, bridge } = this.level
+      for (let i = this.cp + 1; i < checks.length && this.x >= checks[i][0]; i++)
+        if (this.goal.x > checks[i][0] || (i === bridge?.checkpoint && this.needsBridge)) this.checkpoint(i)
     }
   }
   move(dt, input) {
@@ -302,10 +400,11 @@ export class Sector {
       this.coyote = this.buffer = 0
       this.ground = false
     }
+    const lane = this.onRail ? this.bridge.lane : null
     this.x = clamp(
       this.x + this.vx * dt,
-      this.cp ? this.level.checks[this.cp][0] - 2.2 : -1,
-      this.goal.x + 1.18,
+      lane ? lane.a + 0.4 : this.cp ? this.level.checks[this.cp][0] - 2.2 : -1,
+      lane ? lane.b - 0.5 : this.goal.x + 1.18,
     )
     for (const x of this.level.shutters || []) {
       if (this.x > x - 0.59 && this.x < x + 0.8) {
@@ -320,7 +419,7 @@ export class Sector {
     const grounded = this.ground
     this.ground = false
     this.floor = null
-    for (const s of this.level.floors) {
+    for (const s of lane ? [lane] : this.level.floors) {
       if (this.x < s.a - 0.16 || this.x > s.b + 0.16) continue
       const { present, y } = floorAt(s, this)
       if (!present) continue
@@ -337,7 +436,8 @@ export class Sector {
         this.x < s.a + 0.12 &&
         this.y < y &&
         this.y > y - 0.9 &&
-        s.kind !== 'blink'
+        s.kind !== 'blink' &&
+        s.kind !== 'echo'
       ) {
         this.grip = 0.3
         this.edge = s
@@ -345,7 +445,12 @@ export class Sector {
       }
     }
     if (this.ground) this.walk += Math.abs(this.vx) * dt * 3.65
-    if (this.y < -3.7)
-      this.die(this.ch === 3 ? '数据层失去连接，按住 Q 固定浮台再起跳。' : '坠入裂缝，可以在空中再次跳跃。')
+    if (this.y < -3.7) {
+      if (this.bridge) this.die('路线已保留。等残影点亮第一段桥面再起跳。')
+      else
+        this.die(
+          this.ch === 3 ? '数据层失去连接，按住 Q 固定浮台再起跳。' : '坠入裂缝，可以在空中再次跳跃。',
+        )
+    }
   }
 }

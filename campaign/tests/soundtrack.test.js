@@ -99,6 +99,49 @@ test('the cable and tracker each have a distinct sound and give the player a qui
     assert.ok(!effects.some((e) => e.id === 'gate' || e.id === 'heart'))
   }
 })
+test('leaving the first echo plays a single cue without starting the bridge countdown', () => {
+  const run = new Sector(3, { PLAYER_MAX_JUMPS: 3, PLAYER_JUMP_BUFFER_TIME: 8 }, undefined, {
+    v: 2,
+    ch: 3,
+    cp: 3,
+    flags: { data: true, memory: true },
+    kept: true,
+  })
+  const sounds = []
+  const cues = new Cues((id) => sounds.push(id))
+  for (let i = 0; i < 140; i++) {
+    run.step(1 / 60, { use: i === 42, right: i < 42 })
+    cues.update(run, 0)
+  }
+  assert.equal(run.recording, 0)
+  assert.equal(sounds.filter((id) => id === 'crystal').length, 1)
+  assert.ok(!sounds.includes('confirm'))
+})
+test('the two switches have distinct cues, played once at each contact on the replay', () => {
+  const run = new Sector(3, { PLAYER_MAX_JUMPS: 3, PLAYER_JUMP_BUFFER_TIME: 8 }, undefined, {
+    v: 2,
+    ch: 3,
+    cp: 4,
+    flags: { data: true, memory: true, sync: true },
+    kept: true,
+  })
+  const sounds = []
+  const cues = new Cues((id, gain, rate) => {
+    if (id === 'confirm') sounds.push(rate)
+  })
+  cues.update(run, 0)
+  for (let i = 0; i < 300; i++) {
+    run.step(1 / 60, { use: i === 0, right: i < 180 })
+    cues.update(run, 0)
+  }
+  assert.ok(run.recorded)
+  sounds.length = 0
+  for (let i = 0; i < 300; i++) {
+    run.step(1 / 60)
+    cues.update(run, 0)
+  }
+  assert.deepEqual(sounds, [0.96, 1.25])
+})
 test('changing chapters clears pursuit cues and wind stays outside', () => {
   const effects = []
   const cues = new Cues((id) => effects.push(id))

@@ -7,7 +7,10 @@ export function mixFor(run, home, popup) {
   const ch = run.ch || 1
   const chasing = !!run.chasing
   const blocked = chasing && run.delay > 0
-  const pressure = chasing && !blocked && run.mode !== 'dead' ? clamp((8 - (run.x - run.hunter)) / 7) : 0
+  const pressure =
+    chasing && !blocked && !run.waitForRun && run.mode !== 'dead'
+      ? clamp((8 - (run.x - run.hunter)) / 7)
+      : 0
   const quiet = run.mode === 'dialog' || run.mode === 'panel' || popup === 'puzzle'
   let level = home ? 0.58 : 1
   if (chasing) level = blocked ? 0.42 : 0.84 + 0.32 * pressure
@@ -47,6 +50,8 @@ export class Cues {
       sprint: !!r.sprint,
       recording: r.recording > 0,
       recorded: !!r.recorded,
+      echo: !!r.echo,
+      powered: r.bridge ? r.power.map((p) => p > 0) : null,
       chasing: !!r.chasing,
       jammed: r.delay > 0,
       shortcut: !!r.shortcut,
@@ -65,7 +70,8 @@ export class Cues {
     }
     if (prev.mode !== s.mode) {
       if (s.mode === 'dead') play('fail', 0.55)
-      if ((s.mode === 'done' && prev.mode !== 'credits') || s.mode === 'credits') play('crystal', 0.32, 0.86)
+      if ((s.mode === 'done' && prev.mode !== 'credits') || s.mode === 'credits')
+        play('crystal', 0.32, 0.86)
       if (s.mode === 'mirror' || s.mode === 'end') play('scan', 0.24, 0.74)
       if (s.mode === 'panel') play('click', 0.43)
       if (s.mode === 'dialog' && prev.mode !== 'panel') {
@@ -97,7 +103,13 @@ export class Cues {
     if (s.exposed && !prev.exposed) play('alert', 0.32, 1.12)
     if (s.scan && !prev.scan) play('scan', 0.17, 1.35)
     if (s.recording && !prev.recording) play('confirm', 0.27, 0.87)
-    if (s.recorded && !prev.recorded) play('crystal', 0.45)
+    if (s.echo && !prev.echo) play('crystal', 0.45)
+    if (s.powered) {
+      if (prev.recording && !s.recording && !s.recorded) play('error', 0.26)
+      s.powered.forEach((on, i) => {
+        if (on && !prev.powered?.[i]) play('confirm', 0.27, i === 0 ? 0.96 : 1.25, i === 0 ? -0.3 : 0.3)
+      })
+    }
     if (ch === 3 && s.cue !== prev.cue && s.cue && s.recorded === prev.recorded && r.near?.id === 'sync')
       play('error', 0.24, 0.67)
     if (s.cp > prev.cp && !s.chasing) play('confirm', 0.14, 1.14)

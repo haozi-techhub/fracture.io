@@ -152,7 +152,8 @@ function releaseAll() {
   document.querySelectorAll('.held').forEach((e) => e.classList.remove('held'))
 }
 function showHome() {
-  if (/^#chapter=[1-5]$/.test(location.hash)) history.replaceState(null, '', location.href.split('#')[0])
+  if (/^#(chapter=[1-5]|bridge)$/.test(location.hash))
+    history.replaceState(null, '', location.href.split('#')[0])
   home = true
   practice = false
   load(1)
@@ -167,6 +168,10 @@ function start(data, ch = data?.ch || 1, free = false, kept = true) {
     if (ch === 1) save(null)
     else run.saveGame()
   }
+}
+function practiceBridge() {
+  const cp = levels[3].bridge.checkpoint
+  start({ v: 2, ch: 3, cp, kept: true, flags: { data: true, memory: true, sync: true } }, 3, true)
 }
 function closePanel() {
   popup = ''
@@ -198,7 +203,7 @@ function panel(id) {
         ? '已暂停'
         : restart
           ? '重新开始？'
-          : n === 5
+          : id === 'done' && n === 5
             ? '结局 ' + run.ending + ' · ' + endings[run.ending].name
             : letter(n)
   $('eyebrow').textContent = picker
@@ -214,7 +219,7 @@ function panel(id) {
     ['移动', 'A', 'D', '←', '→'],
     ['跳跃 · 最多三段', 'Space', 'W'],
     ['滑铲 · 可穿过光束', 'Shift'],
-    ['调查 / 继续对话', 'E', 'Enter'],
+    ['调查 / 留影 / 录制 / 对话', 'E', 'Enter'],
     ['扫描 · 第一章在安保区获得', 'Q'],
     ['静音 / 恢复声音', 'M'],
     ['暂停 / 返回', 'Esc'],
@@ -236,7 +241,7 @@ function panel(id) {
           (canSave ? '' : '（仅本次有效）')
         : restart
           ? '这会覆盖五章版的主线进度。'
-          : n === 5
+          : id === 'done' && n === 5
             ? {
                 A: '下一代会记得这里。',
                 B: '追踪信号丢失。三个月后，第一份匿名报告抵达。',
@@ -247,7 +252,7 @@ function panel(id) {
                 ['note', 'journal', 'extra'].filter((id) => run.flags[id]).length +
                 ' / 3 份记录。'
               : n === 2
-                ? '配电恢复。下行梯已接通，第三份档案正在等你。'
+                ? '下行梯已接通。档案室的门需要两个相同的身份信号。'
                 : n === 3
                   ? '前两代的记录已经恢复。通讯塔上还有另一个信号。'
                   : (run.kept ? '情感已保留。' : '情感已删除，移动速度提升。') + '你落进了一片白光。'
@@ -278,6 +283,7 @@ function panel(id) {
       b.innerHTML =
         '<b>0' + i + '</b><div>' + letter(i) + '<small>' + pitch[i] + '</small></div><span>›</span>'
     }
+    add('试玩回声桥', practiceBridge).className = 'bridge-link'
     add('返回标题', closePanel)
   } else if (help) {
     add('返回', () => (home ? closePanel() : panel('pause')))
@@ -503,7 +509,14 @@ function ui() {
   $('pause').hidden = home
   $('hud').hidden = !playing
   $('controls').hidden = !touch || !playing
-  $('q').hidden = run.ch ? run.ch === 4 : !f.scan || f.run === true
+  $('q').hidden = run.ch ? run.ch === 4 || !!run.bridge : !f.scan || f.run === true
+  $('act').hidden = !!run.recording
+  $('echoMeter').hidden = !(run.ch === 3 && (run.recording || run.recorded))
+  if (touch && playing) {
+    const type = run.near?.type
+    const label = { imprint: '留影', record: run.recorded ? '重录' : '录制', sync: '同步' }
+    html('act', label[type] || '调查')
+  }
   $('bars').hidden = mode !== 'credits' && mode !== 'mirror' && mode !== 'end'
   const replay = mode === 'dialog' && run.dialog === 'replay'
   $('rec').hidden = !replay && (mode !== 'end' || time < 1.7)
@@ -607,7 +620,8 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 const direct = Number(location.hash.match(/^#chapter=([1-5])$/)?.[1])
-if (direct) start(null, direct, true)
+if (location.hash === '#bridge') practiceBridge()
+else if (direct) start(null, direct, true)
 else showHome()
 frame(performance.now())
 $('boot').hidden = true

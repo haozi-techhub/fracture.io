@@ -202,6 +202,7 @@ function core(scene) {
   grid.position.set(53, -3.6, -8)
   scene.add(grid)
   for (let x = 11; x < 135; x += 22) {
+    if (x === 77) continue // Keep the two storeys of the echo bridge legible.
     const g = group(scene, x, 4.5, -9.6)
     const hub = group(g)
     for (let i = 0; i < 12; i++) {

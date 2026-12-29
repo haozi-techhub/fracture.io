@@ -12,6 +12,8 @@
 
 [01 抵达](https://haozi-techhub.github.io/fracture.io/play/#chapter=1) · [02 深入](https://haozi-techhub.github.io/fracture.io/play/#chapter=2) · [03 裂缝](https://haozi-techhub.github.io/fracture.io/play/#chapter=3) · [04 追逐](https://haozi-techhub.github.io/fracture.io/play/#chapter=4) · [05 选择](https://haozi-techhub.github.io/fracture.io/play/#chapter=5)
 
+第三章拼好记忆后，在蓝色踏板按 E 留下残影，到橙色踏板同步。走到回声桥，再按 E 录下五秒脚步。残影会在上层点亮桥面，跟着它从下层跳到对岸。主线会自动记住成功录下的路线。
+
 第四章向右走到屋顶通讯站，按 E 呼叫总部并读完对白。幽影接近时心跳会加速，在橙色装置旁按 E 可以争取两秒。
 
 ## 开发与发布

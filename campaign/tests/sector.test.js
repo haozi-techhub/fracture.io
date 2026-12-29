@@ -85,8 +85,8 @@ test('02 dates, switching off the first turret, timed lights and exit', () => {
   assert.equal(r.mode, 'done')
   assert.equal(r.deaths, 0)
 })
-test('03 stable scan and actual five-second recording', () => {
-  const { r, tick, jump, use } = play(3)
+test('03 story runs from memory through the two plates and bridge to the archive and exit', () => {
+  const { r, tick, jump, use, saves } = play(3)
   use('data')
   jump(11.55)
   jump(17.57)
@@ -94,22 +94,173 @@ test('03 stable scan and actual five-second recording', () => {
   use('memory')
   jump(37.55)
   jump(43.53)
-  use('record')
-  tick({}, 298)
+  use('imprint')
+  assert.equal(r.echo.x, 52)
+  assert.equal(r.goal.id, 'sync')
+  assert.equal(r.recording, 0)
+  use('sync')
+  assert.ok(r.flags.sync)
+  assert.equal(r.echo, null)
+  assert.equal(r.goal.id, 'route')
+  use('route')
+  assert.ok(r.onRail)
+  tick({ right: true }, 187)
+  tick({}, 111)
   assert.equal(r.recorded, false)
+  assert.equal(saves.at(-1).cp, 4)
+  assert.equal(saves.at(-1).route, undefined)
   tick()
   assert.equal(r.recorded, true)
   assert.equal(r.tape.length, 300)
-  use('sync')
-  assert.ok(r.flags.sync)
-  jump(69.58)
-  jump(76.08)
-  jump(83.55)
-  jump(90.5)
+  assert.equal(saves.at(-1).route.length, 300)
+  assert.equal(r.hits.length, 2)
+  assert.equal(r.cp, 4)
+  tick({}, r.hits[0] + 6)
+  jump(76.1)
+  jump(82.9)
+  jump(90.1)
   use('archive')
+  assert.equal(r.echo, null)
+  assert.equal(r.tape.length, 0)
+  assert.equal(r.cp, 5)
+  assert.equal(saves.at(-1).route, undefined)
+  assert.equal(saves.at(-1).flags.archive, true)
   use('replay')
   assert.equal(r.mode, 'done')
   assert.equal(r.deaths, 0)
+})
+function bridgeRun(cp = 4) {
+  const flags = { data: true, memory: true, sync: true }
+  const r = new Sector(3, config, undefined, { ch: 3, v: 2, kept: true, cp, flags })
+  const tick = (n, input = {}) => {
+    for (let i = 0; i < n; i++) r.step(1 / 60, input)
+  }
+  const record = (wait = 0) => {
+    tick(1, { use: true })
+    tick(wait)
+    tick(299 - wait, { right: true })
+  }
+  return { r, tick, record }
+}
+test('03 bridge cannot be bypassed by scanning, standing still or missing a pad', () => {
+  const { r, tick } = bridgeRun()
+  tick(150, { right: true, scan: true, jump: true })
+  tick(90)
+  assert.equal(r.near.id, 'route')
+  assert.equal(r.scan, 0)
+  assert.equal(r.cp, 4)
+  tick(1, { use: true })
+  tick(299)
+  assert.equal(r.recorded, false)
+  assert.match(r.cue, /01/)
+  tick(1, { use: true })
+  tick(70, { right: true })
+  tick(229)
+  assert.equal(r.recorded, false)
+  assert.match(r.cue, /02/)
+  assert.equal(r.near.id, 'route')
+  assert.equal(r.deaths, 0)
+})
+test('03 echo powers each span on the recorded frame and Q cannot prevent expiry', () => {
+  const { r, tick, record } = bridgeRun()
+  const spans = r.level.floors.filter((s) => s.kind === 'echo')
+  record(14)
+  const [first, second] = r.hits
+  assert.equal(r.tape.length, 300)
+  assert.ok(first > 14 && second > first)
+  for (let i = 0; i < 600; i++) {
+    tick(1, { scan: true })
+    assert.deepEqual(r.echo, r.tape[i % 300])
+    for (const [k, span] of spans.entries()) {
+      const phase = i % 300
+      if (i < 300 && phase < r.hits[k]) assert.equal(floorAt(span, r).present, false)
+      if (phase === r.hits[k]) assert.equal(floorAt(span, r).present, true)
+      if (phase === 290 && !k) assert.equal(floorAt(span, r).present, false)
+    }
+  }
+  record(50)
+  assert.equal(r.hits[0], first + 36)
+  assert.equal(r.hits[1], second + 36)
+  assert.deepEqual(r.power, [0, 0])
+})
+test('03 a fall replays the same route and a held direction cannot cause repeat falls', () => {
+  const { r, tick, record } = bridgeRun()
+  record()
+  const tape = r.tape
+  tick(160, { right: true })
+  assert.equal(r.x, 74.4)
+  tick(1)
+  tick(95, { right: true })
+  assert.equal(r.mode, 'dead')
+  assert.match(r.deadReason, /保留/)
+  tick(310, { right: true })
+  assert.equal(r.mode, 'play')
+  assert.ok(r.recorded)
+  assert.equal(r.tape, tape)
+  assert.equal(r.deaths, 1)
+  assert.equal(r.x, 74.4)
+  tick(1)
+  tick(15, { right: true })
+  assert.ok(r.x > 74.4)
+})
+test('03 old saves load on the correct side of the bridge without requiring new flags', () => {
+  const before = bridgeRun()
+  const after = bridgeRun(5)
+  assert.equal(before.r.near.id, 'route')
+  assert.ok(after.r.x >= 93)
+  assert.equal(after.r.goal.id, 'archive')
+  assert.ok(after.r.available.every((n) => n.id !== 'route'))
+  let save
+  before.r.save = (data) => {
+    save = data
+  }
+  before.r.saveGame()
+  assert.deepEqual(save, {
+    v: 2,
+    ch: 3,
+    cp: 4,
+    kept: true,
+    flags: { data: true, memory: true, sync: true },
+  })
+})
+test('03 Continue rebuilds the successful route from movement inputs without rewriting the save', () => {
+  const { r, tick } = bridgeRun()
+  const saves = []
+  r.save = (data) => saves.push(structuredClone(data))
+  tick(1, { use: true, right: true })
+  tick(20, { left: true })
+  tick(1, { right: true, roll: true })
+  tick(176, { right: true })
+  tick(1, { right: true, jump: true })
+  tick(101, { right: true })
+  assert.equal(saves.length, 1)
+  const saved = safeState(saves[0])
+  assert.equal(saved.route.length, 300)
+  assert.equal(saved.tape, undefined)
+  const resumed = new Sector(3, config, () => assert.fail('Continue wrote to disk'), saved)
+  assert.equal(resumed.recorded, true)
+  assert.equal(resumed.releaseDirection, false)
+  assert.deepEqual(resumed.tape, r.tape)
+  assert.deepEqual(resumed.hits, r.hits)
+  assert.equal(resumed.playback, 0)
+  for (let i = 0; i <= resumed.hits[0]; i++) resumed.step(1 / 60)
+  assert.ok(resumed.power[0] > 0)
+  tick(1, { use: true })
+  tick(299)
+  assert.equal(saves.length, 1, 'a failed attempt should not overwrite the last successful route')
+})
+test('03 corrupt or incomplete route data falls back to the same playable checkpoint', () => {
+  const data = { v: 2, ch: 3, cp: 4, kept: true, flags: { data: true, memory: true, sync: true } }
+  for (const route of ['bad', 15, 'z'.repeat(300), '0'.repeat(300), '2'.repeat(301)]) {
+    const r = new Sector(3, config, undefined, { ...data, route })
+    assert.equal(r.cp, 4)
+    assert.equal(r.near.id, 'route')
+    assert.equal(r.recorded, false)
+    assert.deepEqual(r.power, [0, 0])
+    r.step(1 / 60, { use: true })
+    assert.ok(r.onRail)
+  }
+  assert.equal(safeState({ ...data, cp: 5, route: '2'.repeat(300) }).route, undefined)
 })
 for (const keep of [true, false]) {
   test('04 pursuit, low gates, emotional module retained = ' + keep, () => {
@@ -188,6 +339,19 @@ test('death returns to a safe, reachable checkpoint', () => {
   assert.equal(r.mode, 'play')
   assert.equal(r.cp, 1)
   assert.ok(r.chasing)
+  const hunter = r.hunter
+  tick({}, 600)
+  assert.equal(r.deaths, 1)
+  assert.equal(r.hunter, hunter)
+  assert.ok(r.waitForRun)
+  tick({ right: true }, 12)
+  assert.equal(r.waitForRun, false)
+  assert.ok(r.hunter > hunter)
+  tick({}, 120)
+  assert.equal(r.deaths, 2)
+  tick({ right: true }, 90)
+  assert.ok(r.x > 12)
+  assert.equal(r.waitForRun, false)
 })
 test('collisions follow the visual phase and alarm clock', () => {
   const p = levels[3].floors[1]
@@ -208,21 +372,26 @@ test('reject damaged or contradictory saves', () => {
   ])
     assert.equal(safeState(d), null)
 })
-test('03 a moving echo cannot press the other plate from a distance; rerecording replaces it', () => {
+test('03 one tap holds the blue plate while the player moves to the orange plate', () => {
   const save = { ch: 3, v: 2, cp: 3, kept: true, flags: { data: true, memory: true } }
   const r = new Sector(3, config, undefined, save)
-  for (let i = 0; i < 40; i++) r.step(1 / 60, { right: true })
-  r.step(1 / 60, { use: true })
-  for (let i = 0; i < 300; i++) r.step(1 / 60, { right: i < 160 })
+  for (let i = 0; i < 180; i++) r.step(1 / 60, { right: true })
+  assert.equal(r.near.id, 'imprint')
+  assert.equal(r.echo, null)
+  r.step(1 / 60, { use: true, right: true })
+  assert.equal(r.echo.x, 52)
+  assert.equal(r.tape.length, 0)
+  for (let i = 0; i < 140; i++) r.step(1 / 60, { right: true })
   assert.equal(r.near.id, 'sync')
-  for (let i = 0; i < 110; i++) r.step(1 / 60)
+  assert.equal(r.echo.x, 52)
   r.step(1 / 60, { use: true })
-  assert.equal(r.mode, 'play')
-  assert.match(r.cue, /未压住/)
-  for (let i = 0; i < 160; i++) r.step(1 / 60, { left: true })
-  r.step(1 / 60, { use: true })
-  assert.equal(r.recorded, false)
-  assert.equal(r.tape.length, 1)
+  assert.equal(r.dialog, 'sync')
+  r.finishDialog()
+  assert.equal(r.echo, null)
+  for (let i = 0; i < 260; i++) r.step(1 / 60, { right: true })
+  assert.equal(r.cp, 4)
+  assert.equal(r.near.id, 'route')
+  assert.ok(r.x < 76.8)
 })
 test('02 alarm collision and reset preserve the completed puzzle', () => {
   const { r, use, go, jump, tick } = play(2)
